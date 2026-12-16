@@ -1,0 +1,19 @@
+{
+  "name": "fikashop-payments-skills",
+  "private": true,
+  "description": "Cursor skill pack and contract checks for fikashop payments, subscriptions, and webhooks",
+  "type": "module",
+  "scripts": {
+    "check:links": "node scripts/check-links.mjs && npm --prefix packages/ts test -- links.test",
+    "sync:openapi": "node scripts/check-openapi-drift.mjs --write",
+    "check:openapi": "node scripts/check-openapi-drift.mjs",
+    "check:guide-sync": "bash scripts/check-guide-sync.sh",
+    "check:contract-drift": "npm run check:openapi && npm run check:guide-sync",
+    "typecheck:examples": "tsc -p tsconfig.examples.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "yaml": "^2.9.1"
+  }
+}

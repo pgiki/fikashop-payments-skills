@@ -7,7 +7,10 @@
     "grace_period": 3,
     "partner_id": null,
     "partner_code": null,
-    "tags": ["featured", "pro"],
+    "tags": [
+      "featured",
+      "pro"
+    ],
     "service_area": null,
     "costs": [
       {
@@ -15,7 +18,7 @@
         "slug": "pro-monthly",
         "recurrence_period": 1,
         "recurrence_unit": "month",
-        "cost": "15000.0000",
+        "cost": 15000.0,
         "currency": "TZS"
       },
       {
@@ -23,7 +26,7 @@
         "slug": "pro-yearly",
         "recurrence_period": 1,
         "recurrence_unit": "year",
-        "cost": "150000.0000",
+        "cost": 150000.0,
         "currency": "TZS"
       }
     ],
@@ -37,7 +40,7 @@
         "enabled": true,
         "quota": 100,
         "rate_limit": null,
-        "overage_rate": "0.0500",
+        "overage_rate": 0.05,
         "meta": {},
         "pricing_tiers": []
       },
@@ -50,18 +53,20 @@
         "enabled": true,
         "quota": 100,
         "rate_limit": null,
-        "overage_rate": "0.1000",
-        "meta": { "channel": "ai" },
+        "overage_rate": 0.1,
+        "meta": {
+          "channel": "ai"
+        },
         "pricing_tiers": [
           {
             "start_quantity": 1,
             "end_quantity": 50,
-            "unit_price": "0.0000"
+            "unit_price": 0.0
           },
           {
             "start_quantity": 51,
             "end_quantity": null,
-            "unit_price": "0.1000"
+            "unit_price": 0.1
           }
         ]
       }

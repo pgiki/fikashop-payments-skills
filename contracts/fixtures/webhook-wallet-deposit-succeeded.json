@@ -8,13 +8,25 @@
     "object": {
       "payment_reference": "9f86d081-9b2e-4c3a-8f1d-2a3b4c5d6e7f",
       "status": "confirmed",
+      "variant": "mpesa",
       "amount": "10000.00",
+      "captured_amount": "10000.00",
       "currency": "TZS",
-      "meta": {
-        "intent": "wallet-deposit",
-        "wallet_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-        "partner_id": 42
-      }
+      "invoice_uuid": "",
+      "external_invoice_reference": "",
+      "intent": "wallet-deposit",
+      "partner_id": 42,
+      "gateway_payment_id": 771,
+      "provider_transaction_id": "mpesa-code-001",
+      "created_at": "2026-06-12T10:00:00Z",
+      "confirmed_at": "2026-06-12T10:00:30Z",
+      "failure_message": "",
+      "failure_code": "",
+      "refunded_amount": "",
+      "refund_id": "",
+      "wallet_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "user_id": 1187,
+      "balance_after": "45250.00"
     }
   }
 }

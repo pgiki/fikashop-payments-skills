@@ -10,8 +10,8 @@ Server-only REST for managing **subscription plans**, **plan costs**, and **plan
 
 | Token | Where | Use |
 |-------|-------|-----|
-| `FIKASHOP_ADMIN_ACCESS_TOKEN` | Server env only (dashboard **Settings → API keys**) | All admin catalog routes |
-| Staff user | Same token; must be `is_staff` with Django model permissions | Enforced by `APIAdminPermission` |
+| `FIKASHOP_ADMIN_ACCESS_TOKEN` | Server env only (staff user's token, dashboard **Settings → API keys**) | All admin catalog routes |
+| Staff user | Same token; enforced by `APIAdminPermission` (staff/admin permission plus Django model permissions) | — |
 
 Send **`Authorization: Bearer …`** and **`X-Partner-Id`** (partner `code` or numeric id) for partner-scoped catalog rows.
 
@@ -31,7 +31,7 @@ Example client setup: [docs/examples/admin-subscription-catalog.ts](../docs/exam
 | `{partner_id}` | **Partner catalog** — only when `X-Partner-Id` matches |
 
 - Admin **list/create** with `X-Partner-Id` scopes to that partner's plans (not platform templates unless you omit the header for platform-only admin).
-- Admin **POST** sets `partner` from `X-Partner-Id` by default. Pass `"partner": null` in the body to create a platform-wide plan (staff only).
+- Admin **POST** sets `partner` from `X-Partner-Id` — the header wins; a `"partner": null` body field is ignored while the header is present. To create a platform-wide plan (staff only), omit the header instead.
 - Public **`GET …/plans/`** with `X-Partner-Id` returns **partner plans + platform templates**.
 - **Subscribe / change-plan** resolve `plan_cost_slug` with partner scope (partner-specific cost wins when applicable).
 
@@ -69,7 +69,7 @@ Base: `{API_URL}/shop/api/admin/`
 | PATCH | `/subscription-plans/{id}/` | Partial update; upsert nested arrays by slug/code |
 | DELETE | `/subscription-plans/{id}/` | Delete plan (409 if any cost has subscribers) |
 | GET | `/subscription-plans/{id}/costs/` | List costs on plan |
-| POST | `/subscription-plans/{id}/costs/` | Add cost (409 if slug exists on plan) |
+| POST | `/subscription-plans/{id}/costs/` | Add cost (same slug on the plan silently reuses the existing cost, `201`; duplicate cadence → `400`) |
 | GET | `/subscription-plans/{id}/features/` | List features on plan |
 | POST | `/subscription-plans/{id}/features/` | Add/upsert feature on plan |
 | PATCH | `/plan-costs/{id}/` | Update cost fields |
@@ -176,4 +176,4 @@ See [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) for subscribe, features, dunning, and c
 
 - Fixtures index: [fixtures/README.md](fixtures/README.md)
 - Payments + webhooks: [REFERENCE.md](REFERENCE.md)
-- Server OpenAPI companion: [fikashop-api/docs/README-subscriptions-api-integration.md](../../fikashop-api/docs/README-subscriptions-api-integration.md) (admin appendix)
+- Server OpenAPI companion: the vendored canonical guide [docs/README-subscriptions-api-integration.md](../docs/README-subscriptions-api-integration.md) (admin appendix), synced from the API source.

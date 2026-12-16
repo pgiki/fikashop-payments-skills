@@ -1,11 +1,17 @@
 ---
 name: fikashop-payments-skills
-description: Integrate fikashop for payments (wallet top-up, wallet balance reads, invoice pay), subscriptions (plans, subscribe, features, dunning recovery, change/cancel), and webhook handling. Use for checkout, wallet balance (scalar or per-currency `balances[]`), reading another user's balance, input_fields, X-Partner-Id, subscriptions, feature billing, or webhook setup.
+description: >-
+  Integrate fikashop payments and subscriptions: wallet balance and top-up,
+  shared-invoice payment, plans, subscribing, feature gating and billing,
+  dunning recovery, and server webhooks. Use when building a wallet-powered
+  or subscription-powered app against the fikashop API.
 ---
 
 # Fikashop Payments Integration
 
-**Read first:** [REFERENCE.md](contracts/REFERENCE.md) (endpoints, response formats, webhooks) · [SUBSCRIPTIONS.md](contracts/SUBSCRIPTIONS.md) (subscriptions) · [fixtures/](contracts/fixtures/) ([index](contracts/fixtures/README.md))
+**Read first:** [REFERENCE.md](contracts/REFERENCE.md) (endpoints, response formats, webhooks) · [SUBSCRIPTIONS.md](contracts/SUBSCRIPTIONS.md) (subscriptions) · [ENDPOINTS.md](contracts/ENDPOINTS.md) (quick reference) · [fixtures/](contracts/fixtures/) ([index](contracts/fixtures/README.md))
+
+**Plain-language terms:** [GLOSSARY.md](contracts/GLOSSARY.md). **Pinned OpenAPI subset:** [openapi-payments.yaml](contracts/openapi-payments.yaml).
 
 ## Overview
 
@@ -14,7 +20,7 @@ Fikashop provides payment processing, wallet management, and subscription billin
 **You need two things to start:**
 
 1. An OIDC access token from `https://oidc.fikachu.com` (end-user token for client calls)
-2. A partner code — from `GET /shop/api/admin/partners/` or your host profile
+2. A partner code or ID for `X-Partner-Id` — supplied for your integration, or resolved from `GET /shop/api/admin/partners/` (staff-token gated; see below). Partner context selects which wallet is billed; omit it and calls fall back to the global wallet / platform catalog (except `user-balance/` and `wallet-debit/`, which require it).
 
 ## Which flow?
 
@@ -31,7 +37,7 @@ Fikashop provides payment processing, wallet management, and subscription billin
 | Context                     | Token                                                                | Use                                            |
 | --------------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
 | **Client** (React, RN, web) | User OIDC `access_token` from `https://oidc.fikachu.com`             | Wallet, invoice pay, subscribe, feature bill   |
-| **Server** (backend jobs)   | `FIKASHOP_ADMIN_ACCESS_TOKEN` from dashboard **Settings → API keys** | Register webhook endpoints, admin partner APIs |
+| **Server** (backend jobs)   | `FIKASHOP_ADMIN_ACCESS_TOKEN` (a staff user's token, dashboard **Settings → API keys**) | Register webhook endpoints, admin partner/catalog APIs |
 
 **Never** ship the admin token in client bundles (`EXPO_PUBLIC_*`, mobile storage).
 
@@ -42,13 +48,13 @@ GET /shop/api/admin/partners/
 Authorization: Bearer {access_token}
 ```
 
-Returns businesses for the signed-in user. Use each row's **`code`** or **`id`** as `X-Partner-Id`. Then:
+Returns businesses the signed-in staff user may administer (`results[]`). Use each row's **`code`** or **`id`** as `X-Partner-Id`. Then:
 
 ```ts
 client.configurePartner("https://api.fikashop.app", partnerCode);
 ```
 
-Do not call wallet, invoice, or subscription APIs until `X-Partner-Id` is set.
+Partner context is **optional on most routes**: without it, wallet calls use the global wallet and the catalog shows platform plans only. It is **required** for `GET …/user-balance/` (`400` if absent) and `wallet-debit/`. Public invoice routes need neither auth nor partner — the invoice carries its own partner. Send the same partner on subscribe, balance, deposit, feature bill, and transactions so billing stays in one wallet.
 
 ## Client essentials
 
@@ -61,7 +67,7 @@ Do not call wallet, invoice, or subscription APIs until `X-Partner-Id` is set.
 **input_fields** — from selected method only:
 
 - Submit keyed by `field.code` (not `label`/`name`)
-- `text` → string; `checkbox`/`boolean` → boolean
+- Field `type` drives the control: text-like types (`string`, `phone_number`) → string input; `boolean` → boolean; numeric/date types → submit a matching string/number value. Use the SDK field helpers instead of hand-mapping types.
 - Reset form when method changes
 - Invoice pay: submit `input_fields` on **capture** (`POST /payments/process/{ref}/`), not on `/pay/`
 
@@ -74,34 +80,27 @@ Do not call wallet, invoice, or subscription APIs until `X-Partner-Id` is set.
 
 ### Response envelope
 
-All payment responses (top-up, capture, wallet deposit) return the same shape:
-
-```json
-{
-  "status": "<semantic>",
-  "detail": "<human-readable>",
-  "meta": { ... }
-}
-```
+Payment capture (`POST /payments/process/{ref}/`) and wallet deposit go through the same provider-response helper. Bodies are **not** perfectly uniform across providers — handle each `status`:
 
 | `status` value | Meaning                                      | Next action                    |
 | -------------- | -------------------------------------------- | ------------------------------ |
-| `"success"`    | Synchronous confirm (e.g. LIPA Pay emulator) | Done — poll invoice or balance |
-| `"waiting"`    | Async provider accepted (STK push sent)      | Wait for webhook or poll       |
+| `"waiting"`    | Async provider accepted (STK push sent) — the usual non-redirect capture outcome | Wait for webhook or poll       |
 | `"redirect"`   | User must visit `redirect_url`               | Open URL in browser            |
 | `"error"`      | Validation or provider error                 | Show `detail` to user          |
+| `"confirmed"`  | Sync-confirmed raw payment status (wallet-deposit fallback path) | Done — poll invoice or balance |
 
-Error responses add a `code` field (HTTP status) and omit `meta`:
+Error bodies carry `detail` and usually a `meta` object; a `code` field may also be present but can differ from the HTTP status (and may be `null`). Wallet-deposit **validation** errors are plain field errors / `{"detail": …}` with no envelope. Do not assume `meta` is absent on errors.
 
 ```json
 {
   "status": "error",
   "code": 400,
-  "detail": "Missing billing_phone for PayInTZ collection"
+  "detail": "Missing billing_phone for PayInTZ collection",
+  "meta": { "invoice_uuid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890" }
 }
 ```
 
-Do not confuse `status` (semantic outcome) with the raw django-payments status in webhooks (`confirmed`, `error`, etc.). Canonical status mapping: [status-map.json](contracts/status-map.json)
+Do not confuse this semantic `status` with the raw django-payments status in webhooks (`confirmed`, `error`, etc.). Canonical status mapping: [status-map.json](contracts/status-map.json)
 
 ## Subscriptions
 
@@ -113,13 +112,13 @@ Base path: `/subscriptions/api/subscriptions/`.
 
 1. `GET …/subscriptions/` — paginated subscriptions + wallet `balance`, `currency`, `balances[]` (`?page=`/`?size=`, `?tags=` AND, `?point=`); filter on `active`, `cancelled`, `unpaid_invoices`
 2. `GET …/balance/` — caller's wallet: `wallet_id`, `balance` (default currency), `currency`, `balances[]`, deposit-eligible `payment_methods`
-3. `GET …/user-balance/` — another user's partner-scoped balance, by **exactly one** of `?user_id=` / `?phone=` / `?email=`. Partner context **required** (`400` if absent, `404` if unknown); allowed for self, `is_staff`/`is_superuser`, or partner staff reading a user linked to that partner (`403` otherwise). An email shared by two users is a `400`. SDK: `getUserBalance(client, { userId | phone | email })`
+3. `GET …/user-balance/` — another user's partner-scoped balance. Send **at least one** of `?user_id=` / `?phone=` / `?email=`; several identifiers are accepted when they resolve to the same user (mismatch → `400`). Partner context **required** (`400` if absent, `404` if unknown); allowed for self, `is_staff`/`is_superuser`, or partner staff reading a user linked to that partner (`403` otherwise). An email shared by two users is a `400`. SDK: `getUserBalance(client, { userId | phone | email })`
 4. `GET …/plans/` — read-only catalog; `?tags=` (AND), `?point=lng,lat` (geofence), `?includes=subscribed_plan_cost_id`; subscribe with `costs[].slug`
 5. `GET …/plans/{plan_id}/` — single plan (same scope rules)
 6. `GET …/usage-by-plan/{plan_id}/` or `…/usage-by-id/{subscription_id}/` — subscription + `feature_usage`
 7. `GET …/plan-options/?for_subscription={uuid}` — same-plan billing options for change-plan UI
 
-**Multi-currency:** `balance` is always the **default currency** (`TZS`); `currency` names it and `balances[]` lists every currency the wallet holds — default currency first, then alphabetical. A wallet is one ledger account per `(user, partner)`, so the same user can hold different currencies _and_ different totals per partner. Amounts are signed (a wallet can go negative). Never add `balances[]` amounts together — no FX conversion is applied. Fixtures: [balance-with-methods.json](contracts/fixtures/balance-with-methods.json), [user-balance.json](contracts/fixtures/user-balance.json).
+**Multi-currency:** `balance` is always the **default currency** (`TZS`); `currency` names it and `balances[]` lists every currency the wallet holds — default currency first, then alphabetical. A wallet is one ledger account per `(user, partner)`, so the same user can hold different currencies _and_ different totals per partner. Amounts are signed (a wallet can go negative) and are JSON **numbers** on balance/list/transactions responses (`exchange_rate` stays a string). Never add `balances[]` amounts together — no FX conversion is applied. Fixtures: [balance-with-methods.json](contracts/fixtures/balance-with-methods.json), [user-balance.json](contracts/fixtures/user-balance.json).
 
 ### Subscribe
 
@@ -130,7 +129,8 @@ Base path: `/subscriptions/api/subscriptions/`.
 | Result                                      | Meaning               | Next step                                                                    |
 | ------------------------------------------- | --------------------- | ---------------------------------------------------------------------------- |
 | `201`, `active: true`                       | Funded                | Gate features                                                                |
-| `201`, `active: false`, `unpaid_invoices[]` | Underfunded / dunning | Path A (top-up) or Path B (pay invoice uuid) — see SUBSCRIPTIONS.md recovery |
+| `200`, `active: true`                       | Already subscribed (idempotent re-subscribe) | Gate features                                            |
+| `402`, `active: false`, `unpaid_invoices[]` | Underfunded / dunning | Path A (top-up) or Path B (pay invoice uuid) — see SUBSCRIPTIONS.md recovery |
 
 ### Feature gate → bill
 
@@ -138,7 +138,7 @@ Base path: `/subscriptions/api/subscriptions/`.
 2. If allowed, perform action, then `POST …/features/{code}/bill/` with `{ "quantity": 1 }`
 3. Pass `?subscription_id=` when user has multiple active subscriptions; `?subscribed_partner=` when entitlements are shop-specific; `?point=` to require a covering plan fence
 4. Handle `402` (insufficient wallet → top up), `429` (quota exceeded, no overage)
-5. Pass **`Idempotency-Key`** on bill for safe retries (24h cache)
+5. Pass **`Idempotency-Key`** on bill for safe retries (only 2xx responses are cached for 24h; a concurrent same-key request gets `425`)
 
 ### Change / cancel / history
 
@@ -152,7 +152,7 @@ Base path: `/subscriptions/api/subscriptions/`.
 - **Path B:** pay `unpaid_invoices[].uuid` via Checkout B → `invoice.payment_succeeded` restores subscription **without second wallet debit**
 - Watch `billing_retry_exhausted: true` — auto-billing paused until payment succeeds
 
-If `status` is `'redirect'` on deposit, open `redirect_url`. If `'waiting'`, wait for webhook (STK push or async PSP). If `'success'`, payment confirmed synchronously.
+If `status` is `'redirect'` on deposit, open `redirect_url`. If `'waiting'`, wait for webhook (STK push or async PSP). If `'confirmed'`, the deposit settled synchronously — refresh the balance.
 
 ## Webhooks (server)
 
@@ -178,8 +178,9 @@ Content-Type: application/json
 ```
 
 - `subscribed_events: []` (empty) = receive **all** event types. To limit, list event names (e.g. `["payment.succeeded", "subscription.updated"]`).
-- `secret` is **write-only** — never returned in responses; keep it server-side.
-- Returns `201` with the created endpoint (`id`, `uuid`, `url`, `enabled`, `is_default`, `subscribed_events`, `created_at`).
+- `secret` is **write-only** — never returned in responses; keep it server-side. Always set one: a blank secret registers successfully but deliveries are then **unsigned**.
+- Partner scope is optional: `X-Partner-Id` header, `?partner=`, session, or body `"partner": <int>`; omit all and the endpoint is global (receives events for every partner). `is_default` only orders fan-out — every enabled, subscribed endpoint still receives matching events.
+- Returns `201` with the created endpoint (`id`, `uuid`, `url`, `enabled`, `is_default`, `subscribed_events`, `partner`, `created_at`).
 
 Ready-to-run: [server-webhook-setup.ts](docs/examples/server-webhook-setup.ts) (TS) · [server-webhook-setup.py](docs/examples/server-webhook-setup.py) (Python)
 
@@ -201,10 +202,14 @@ Acknowledge promptly with `200`; fikashop retries failed deliveries.
 | `payment.succeeded`                    | Gateway payment confirmed                            |
 | `payment.failed` / `payment.cancelled` | Payment error or cancelled                           |
 | `payment.refunded`                     | Refund posted                                        |
+| `invoice.created` / `invoice.updated` / `invoice.cancelled` / `invoice.deleted` | Invoice lifecycle                  |
 | `invoice.payment_succeeded`            | Invoice paid or partially paid                       |
+| `invoice.settlement_posted` / `invoice.settlement_failed` | Ledger settlement          |
+| `invoice.fiscal.submitted` / `invoice.fiscal.accepted` / `invoice.fiscal.rejected` | Fiscal (tax authority) submission state |
 | `wallet.deposit_succeeded`             | Wallet top-up credited                               |
+| `wallet.transfer_succeeded`            | Peer-to-peer wallet transfer credited                |
 | `subscription.created`                 | User subscribed via API                              |
-| `subscription.updated`                 | Activation, renewal, dunning recovery, billing state |
+| `subscription.updated`                 | Activation, renewal, dunning recovery, billing state, scheduled cancel / reactivate |
 | `subscription.cancelled`               | Subscription cancelled                               |
 | `subscription.past_due`                | Dunning invoice or failed renewal                    |
 
@@ -214,21 +219,26 @@ Full flow (register → receive → handle): [server-webhook-setup.ts](docs/exam
 
 | Layer                  | Key symbols (`packages/ts` unless noted)                                                                                                                                                                                                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Client setup           | `createFikashopClient`, `configurePartner`, `listUserPartners`, `parsePartnerList`                                                                                                                                                                                                                                  |
+| Client setup           | `createFikashopClient`, `client.configurePartner(...)`, `listUserPartners`, `parsePartnerList`                                                                                                                                                                                                                                  |
 | Methods                | `getDepositPaymentMethods`, `getInputFieldsForMethod`, `validateFieldValues`, `defaultFieldValues`                                                                                                                                                                                                                  |
 | Checkout A             | `walletDeposit` (`idempotencyKey`), `buildDepositPayload`                                                                                                                                                                                                                                                           |
 | Checkout B             | `getPublicInvoice`, `initiatePublicPay`, `capturePayment`, `buildCapturePayload`, `waitForInvoicePaid`                                                                                                                                                                                                              |
-| Subscriptions          | `listSubscriptions`, `getSubscriptionPlans` / `getSubscriptionPlan` (`tags`, `point`, `includes`), `getUsageByPlan` / `getUsageById`, `subscribeToPlan` (`subscribedPartner`, `clientReference`, `metadata`, `idempotencyKey`), `changePlan`, `cancelSubscription`, `getPlanOptions`, `getSubscriptionTransactions` |
-| Admin catalog (server) | `createAdminSubscriptionPlan`, `updateAdminSubscriptionPlan`, `deleteAdminSubscriptionPlan`, `createAdminPlanCost`, `updateAdminPlanCost`, `deleteAdminPlanCost`, `createAdminPlanFeature`, `updateAdminPlanFeature`, `deleteAdminPlanFeature` — [ADMIN-SUBSCRIPTIONS.md](contracts/ADMIN-SUBSCRIPTIONS.md)         |
+| Subscriptions          | `listSubscriptions`, `getSubscriptionBalance`, `getUserBalance`, `getSubscriptionPlans` (`tags`, `point`, `includes`) / `getSubscriptionPlan` (`point`, `includes`), `getUsageByPlan` / `getUsageById`, `subscribeToPlan` (`subscribedPartner`, `clientReference`, `metadata`, `idempotencyKey`), `changePlan`, `cancelSubscription`, `getPlanOptions`, `getSubscriptionTransactions` |
+| Admin catalog (server) | `listAdminSubscriptionPlans`, `createAdminSubscriptionPlan`, `updateAdminSubscriptionPlan`, `deleteAdminSubscriptionPlan`, `createAdminPlanCost`, `updateAdminPlanCost`, `deleteAdminPlanCost`, `createAdminPlanFeature`, `updateAdminPlanFeature`, `deleteAdminPlanFeature` — [ADMIN-SUBSCRIPTIONS.md](contracts/ADMIN-SUBSCRIPTIONS.md)         |
 | Recovery polls         | `pollSubscriptionActive`, `waitForWalletCredit`                                                                                                                                                                                                                                                                     |
-| Features               | `checkFeatureAccess`, `billFeatureUsage` (`idempotencyKey`, `subscriptionId`, `subscribedPartner`)                                                                                                                                                                                                                  |
+| Features               | `checkFeatureAccess`, `billFeatureUsage` (`idempotencyKey`, `subscriptionId`, `subscribedPartner`, `point`)                                                                                                                                                                                                                  |
 | Errors                 | `formatWalletFailure`, `formatSubscriptionFailure`, `formatGatewayFailure`, `describeGatewayFailure`                                                                                                                                                                                                                |
-| Webhooks               | `verifyUnifiedFikashopSignature`, `parseUnifiedWebhookEnvelope`, `processUnifiedWebhook`, `createWebhookRouter`, `InMemoryUnifiedWebhookHandler` (TS); `process_unified_webhook`, `create_webhook_router` (Python)                                                                                                  |
+| Lower-level helpers    | `getSubscriptionPaymentMethods`, `listInvoices`, `parseInvoiceList`, `filterDepositMethods`, `normalizeStatus`, `normalizeWebhookStatus` (TS); `normalize_payment_status`, `parse_unified_webhook`, `derive_event_id`, `extract_invoice_reference`, `compute_unified_fikashop_signature` (Python) |
+| Webhooks               | `verifyUnifiedFikashopSignature`, `parseUnifiedWebhookEnvelope`, `processUnifiedWebhook`, `createWebhookRouter`, `InMemoryUnifiedWebhookHandler` (TS); `verify_unified_fikashop_signature`, `process_unified_webhook`, `create_webhook_router`, `InMemoryUnifiedWebhookHandler` (Python — note: Python `process_unified_webhook` takes a handler, not a `router` argument; wrap the router in your handler)                                                                                                  |
 
 Runbooks: [PRODUCTION.md](contracts/PRODUCTION.md) · Stripe mapping: [STRIPE-MIGRATION.md](contracts/STRIPE-MIGRATION.md)
 
 Examples: [checkout-invoice.ts](docs/examples/checkout-invoice.ts) · [subscribe-and-topup.ts](docs/examples/subscribe-and-topup.ts) · [plans-by-tag.ts](docs/examples/plans-by-tag.ts) · [admin-subscription-catalog.ts](docs/examples/admin-subscription-catalog.ts) · [feature-gating-and-bill.ts](docs/examples/feature-gating-and-bill.ts) · [dunning-recovery.ts](docs/examples/dunning-recovery.ts) · [express_webhook.ts](docs/examples/express_webhook.ts)
 
+## Hosts and tools
+
+This pack intentionally contains **no demo credentials, demo partner, or local-dev host**. Use the API host and `{PARTNER_ID}` supplied for your integration; examples default to the reference host `https://api.fikashop.app`. Live OpenAPI: Swagger UI at `{API_BASE}/docs/`, machine-readable spec at `{API_BASE}/docs/schema/` (JSON) or `{API_BASE}/docs/openapi.yaml` (YAML); the pinned payments subset is [contracts/openapi-payments.yaml](contracts/openapi-payments.yaml).
+
 ## Pitfalls
 
-Wrong submit keys · JSON re-serialize before HMAC · webhooks on mobile · missing invoice correlation · `/shop/api` prefix on `/payments/process/` · subscribing before wallet has funds · ignoring `public_pay_blocked` · **`402` on feature bill** · omitting `subscription_id` for multi-sub users · omitting `subscribed_partner` on feature access/bill when entitlements are shop-specific · expecting bill idempotency without **`Idempotency-Key`** · paying dunning invoice then expecting a second wallet debit on restore · admin token in client bundles · confusing `status: "success"` (sync confirm) with `status: "waiting"` (async — wait for webhook) with raw webhook `confirmed` status
+Wrong submit keys · JSON re-serialize before HMAC · webhooks on mobile · missing invoice correlation · `/shop/api` prefix on `/payments/process/` · subscribing before wallet has funds (underfunded subscribe is `402`) · ignoring `public_pay_blocked` · treating `201` as the only subscribe outcome · **`402` on feature bill** · omitting `subscription_id` for multi-sub users · omitting `subscribed_partner` on feature access/bill when entitlements are shop-specific · reusing an `Idempotency-Key` after a failed request (only 2xx responses replay) · paying dunning invoice then expecting a second wallet debit on restore · admin token in client bundles · registering a webhook with a blank `secret` (deliveries are then unsigned) · confusing capture `status: "waiting"` (async — wait for webhook) with raw webhook `confirmed` status

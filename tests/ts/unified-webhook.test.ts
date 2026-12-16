@@ -7,7 +7,7 @@ import {
   extractWebhookInvoiceReference,
   parseUnifiedWebhookEnvelope,
 } from '../../packages/ts/src/webhook-verify';
-import { createWebhookRouter } from '../../packages/ts/src/webhook-router';
+import { createWebhookRouter, WEBHOOK_EVENT_TYPES } from '../../packages/ts/src/webhook-router';
 
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), '../../contracts/fixtures');
 
@@ -40,5 +40,12 @@ describe('unified webhook helpers', () => {
     });
     await route(envelope!);
     expect(seen).toBe(true);
+  });
+
+  it('WEBHOOK_EVENT_TYPES covers the full v1 catalog (22 types)', () => {
+    expect(WEBHOOK_EVENT_TYPES).toHaveLength(22);
+    expect(WEBHOOK_EVENT_TYPES).toContain('invoice.fiscal.accepted');
+    expect(WEBHOOK_EVENT_TYPES).toContain('wallet.transfer_succeeded');
+    expect(WEBHOOK_EVENT_TYPES).toContain('invoice.deleted');
   });
 });

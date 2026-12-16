@@ -7,7 +7,10 @@
   "is_feature_based": true,
   "partner_id": 42,
   "partner_code": "ent-shop",
-  "tags": ["enterprise", "featured"],
+  "tags": [
+    "enterprise",
+    "featured"
+  ],
   "costs": [
     {
       "id": "68a87efd-d868-4974-9645-93ce33766b2e",
@@ -16,7 +19,7 @@
       "slug": "enterprise-monthly",
       "recurrence_period": 1,
       "recurrence_unit": "month",
-      "cost": "50000.0000",
+      "cost": 50000.0,
       "currency": "TZS"
     },
     {
@@ -26,7 +29,7 @@
       "slug": "enterprise-yearly",
       "recurrence_period": 1,
       "recurrence_unit": "year",
-      "cost": "500000.0000",
+      "cost": 500000.0,
       "currency": "TZS"
     }
   ],
@@ -40,7 +43,7 @@
       "enabled": true,
       "quota": 500,
       "rate_limit": null,
-      "overage_rate": "0.0500",
+      "overage_rate": 0.05,
       "pricing_tiers": []
     }
   ]

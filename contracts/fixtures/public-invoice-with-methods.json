@@ -10,32 +10,30 @@
   "from_address": "Acme Mobility\nDar es Salaam, Tanzania\nbilling@acme-mobility.co.tz",
   "to_address": "John Driver\n+255712345678\ndriver@example.com",
   "payment_terms": "Pay within 7 days. Pay here: https://pay.fikashop.app/i/a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "subtotal": "15000.00",
-  "tax_value": "0.00",
-  "discounts_value": "0.00",
-  "shipping_value": "0.00",
-  "total": "15000.00",
-  "amount_paid": "0.00",
-  "balance": "15000.00",
-  "supports_online_payment": true,
+  "subtotal": 15000.0,
+  "tax_value": 0.0,
+  "discounts_value": 0.0,
+  "shipping_value": 0.0,
+  "total": 15000.0,
+  "amount_paid": 0.0,
+  "balance": 15000.0,
+  "supports_online_payment": false,
   "public_pay_blocked": false,
   "public_pay_blocked_reason": "",
   "items": [
     {
       "id": 1,
-      "name": "Trip fare — CBD to Airport",
+      "name": "Trip fare \u2014 CBD to Airport",
       "description": "Ride #RIDE-20260310-0042",
-      "quantity": "1.00",
-      "unit_cost": "12000.00",
-      "total": "12000.00"
+      "quantity": 1.0,
+      "unit_cost": 12000.0
     },
     {
       "id": 2,
       "name": "Platform service fee",
       "description": null,
-      "quantity": "1.00",
-      "unit_cost": "3000.00",
-      "total": "3000.00"
+      "quantity": 1.0,
+      "unit_cost": 3000.0
     }
   ],
   "payment_methods": [
@@ -66,7 +64,9 @@
           }
         }
       ],
-      "countries": ["TZ"]
+      "countries": [
+        "TZ"
+      ]
     },
     {
       "code": "card",

@@ -50,7 +50,9 @@ def derive_event_id(payload: dict[str, Any], raw_body: bytes) -> str:
     if isinstance(event, dict) and event.get("id"):
         return str(event["id"]).strip()
     digest = hashlib.sha256(raw_body).hexdigest()
-    return f"sha256:{digest}"
+    invoice_id = str(payload.get("invoice_id") or payload.get("id") or "").strip()
+    raw_status = str(payload.get("status") or "").strip().lower()
+    return f"invoice:{invoice_id}:status:{raw_status}:sha256:{digest}"
 
 
 def parse_json_body(raw_body: bytes) -> dict[str, Any]:

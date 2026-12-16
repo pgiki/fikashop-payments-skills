@@ -1,4 +1,8 @@
-"""FastAPI example: fikashop unified webhook receiver with typed routing."""
+"""FastAPI example: fikashop unified webhook receiver with typed routing.
+
+Requires: pip install fastapi uvicorn fikashop-gateway
+Run: uvicorn fastapi_webhook:app --port 8000
+"""
 
 from __future__ import annotations
 
@@ -21,7 +25,9 @@ router = create_webhook_router(
     {
         "subscription.updated": lambda obj, _event: print("subscription active?", obj.get("active")),
         "subscription.past_due": lambda obj, _event: print("past due", obj.get("unpaid_invoices")),
-        "wallet.deposit_succeeded": lambda obj, _event: print("wallet credited", obj.get("balance_after")),
+        "wallet.deposit_succeeded": lambda obj, _event: print(
+            "wallet credited", obj.get("amount"), obj.get("currency")
+        ),
         "invoice.payment_succeeded": lambda obj, _event: print("invoice paid", obj.get("invoice_uuid")),
         "payment.refunded": lambda obj, _event: print("refund", obj.get("refund_id")),
         "payment.failed": lambda obj, _event: print("payment failed", obj.get("failure_message")),

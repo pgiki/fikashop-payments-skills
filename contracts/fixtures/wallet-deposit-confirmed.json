@@ -1,5 +1,5 @@
 {
-  "status": "success",
+  "status": "confirmed",
   "detail": "Payment confirmed",
   "meta": {
     "intent": "wallet-deposit",

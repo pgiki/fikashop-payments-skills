@@ -8,10 +8,9 @@
  * Response status handling:
  *   "redirect" → open redirect_url in browser
  *   "waiting"  → STK push sent; wait for webhook confirmation
- *   "success"  → payment confirmed synchronously
+ *   other      → provider-confirmed outcome; verify via GET invoice / webhook
  */
 import {
-  buildCapturePayload,
   capturePayment,
   createFikashopClient,
   defaultFieldValues,
@@ -85,13 +84,12 @@ async function payPublicInvoice(
     };
   }
 
-  // Synchronous confirm (e.g. LIPA Pay emulator)
+  // Any other status: provider-confirmed outcome — verify via invoice GET / webhook
   return {
     step: 'done' as const,
     status,
     detail: captureResp.data?.detail,
     processUrl: payResp.data.process_url,
-    payload: buildCapturePayload(values),
   };
 }
 

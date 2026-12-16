@@ -22,7 +22,7 @@ Fixtures: [fixtures/](fixtures/) — see [fixtures/README.md](fixtures/README.md
 | Context                     | Token                                                                         | Use                                            |
 | --------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------- |
 | **Client** (React, RN, web) | End-user OIDC `access_token` from `https://oidc.fikachu.com`                  | Subscribe, wallet, invoice pay, feature bill   |
-| **Server** (backend jobs)   | `FIKASHOP_ADMIN_ACCESS_TOKEN` from fikashop dashboard **Settings → API keys** | Register webhook endpoints, admin partner APIs |
+| **Server** (backend jobs)   | `FIKASHOP_ADMIN_ACCESS_TOKEN` (a staff user's token from fikashop dashboard **Settings → API keys**) | Register webhook endpoints, admin partner/catalog APIs |
 
 Subscription routes remain **user-scoped** (`IsAuthenticated`). The admin token is the business admin identity — not arbitrary customer impersonation.
 
@@ -54,14 +54,14 @@ Default API base: `FIKASHOP_API_URL` / `EXPO_PUBLIC_FIKASHOP_API_URL` → `https
 
 ### Resolve `X-Partner-Id`
 
-**Option A — List businesses for the signed-in user (fikashop-native apps)**
+**Option A — List businesses for the signed-in staff user**
 
 ```http
 GET /shop/api/admin/partners/
 Authorization: Bearer {access_token}
 ```
 
-Returns paginated businesses the user may administer (`results[]`). Use each row's **`code`** (preferred) or **`id`** as `X-Partner-Id`. Let the user pick a business, then:
+This admin route requires a staff token with the relevant model permissions. Returns paginated businesses the user may administer (`results[]`, plus `page`/`is_paginated`/`total_pages`). Use each row's **`code`** (preferred) or **`id`** as `X-Partner-Id`. Let the user pick a business, then:
 
 ```ts
 client.configurePartner("https://api.fikashop.app", selectedPartner.code);
@@ -69,15 +69,17 @@ client.configurePartner("https://api.fikashop.app", selectedPartner.code);
 
 Fixture: [fixtures/partners-list.json](fixtures/partners-list.json)
 
-**Option B — Host app profile**
+**Option B — Supplied integration values**
 
-If your host API exposes `X-Partner-Id` and `billing_partner_base_url` on the user profile, use those values:
+If the organisation providing your integration gives you the API base URL and partner identifier directly, use those values:
 
 ```ts
 client.configurePartner(profile.billing_partner_base_url, xPartnerId);
 ```
 
-`xPartnerId` is the profile value sent as the **`X-Partner-Id`** header. Do not call wallet/invoice APIs until **X-Partner-Id and base URL** are set.
+`xPartnerId` is the supplied partner `code` or `id`, sent as the **`X-Partner-Id`** header.
+
+**Partner context is optional on most routes.** Without it, wallet calls fall back to the user's global wallet and the catalog returns platform plans only. It is **required** only for `GET …/user-balance/` and `wallet-debit/` (`400` when absent, `404` when the ref matches nothing). Public invoice routes (`/invoices/api/public/…`) need neither auth nor partner headers — the partner is derived from the invoice. Send the same partner on subscribe, balance, deposit, feature bill, and transactions so billing stays in one wallet.
 
 ---
 
@@ -90,29 +92,28 @@ Methods are **server-driven** — never hardcode lists.
 | Top-up      | `/subscriptions/api/subscriptions/balance/` | Use `payment_methods`; exclude `code === 'wallet'` |
 | Pay invoice | `/invoices/api/public/{uuid}/`              | Respect `public_pay_blocked`                       |
 
-Each method: `code`, `name`, `method_type`, optional `description`, optional `image_url`, optional `input_fields[]`, `countries[]` (ISO 3166-1 alpha-2 codes; empty means available worldwide).
+Each method: `code`, `name`, `method_type`, optional `description`, optional `image_url`, optional `input_fields[]`, `countries[]` (ISO 3166-1 alpha-2 codes; empty means available worldwide), and `supported_currencies` on real provider methods. The synthetic **`wallet`** method is the exception: it is appended by the balance endpoint with `meta.balance`, `meta.wallet_id`, empty `input_fields`, and **no** `countries`/`supported_currencies`. Exclude `code === 'wallet'` for deposit method pickers.
 
 **Country filtering:** pass `?country={ISO_CODE}` (e.g. `?country=TZ`) on method-listing endpoints to only receive methods available in the payer's country. Supported on: `GET …/balance/`, `GET …/payment-methods/`, `GET …/public/{uuid}/`, `GET …/public/{uuid}/payment-methods/`, `GET /shop/api/checkout/payment-methods/available/`. Send the shipping/billing address country; omit the param to receive all methods.
 
 Synthetic **`wallet`** method (when balance > 0): not a DB row — appended by the balance endpoint with `meta.balance`, `meta.wallet_id`, empty `input_fields`. Exclude `code === 'wallet'` for deposit method pickers.
 
+**Money wire types:** balance, plan-cost, transaction, and public-invoice amounts are JSON **numbers** (`exchange_rate` is a string); subscription-object nested `cost`, feature-bill `amount_charged`, public-pay `amount`, and webhook amounts are **strings**. Coerce with `Number(...)` before formatting where a string is documented.
+
 Fixture: [fixtures/balance-with-methods.json](fixtures/balance-with-methods.json)
 
 **Multi-currency balances:** `balance` is always the default currency (`settings.DEFAULT_CURRENCY`, e.g. `TZS`), the accompanying `currency` names it, and `balances[]` lists every currency the wallet holds — default currency first, then alphabetical. A wallet is one ledger account per `(user, partner)`, so the same user can hold different currencies and different totals per partner. Amounts are signed, so a wallet balance may be negative.
 
-Per-user lookup (partner context required): `GET /subscriptions/api/subscriptions/user-balance/` with **exactly one** of `?user_id=`, `?phone=` or `?email=` → [fixtures/user-balance.json](fixtures/user-balance.json). `phone` takes E.164 or local form (region `TZ`); `email` is case-insensitive and must resolve to a single user, since `User.email` is not unique. A missing partner is `400`, an unknown partner ref `404`, and an unauthorised subject `403`. Callers may read their own balance, `is_staff`/`is_superuser` may read anyone's, and partner staff may read users linked to that partner.
+Per-user lookup (partner context required): `GET /subscriptions/api/subscriptions/user-balance/` with **at least one** of `?user_id=`, `?phone=` or `?email=` → [fixtures/user-balance.json](fixtures/user-balance.json). Several identifiers are accepted when they resolve to the same user; identifiers that match nobody are ignored, and identifiers resolving to different users are a `400`. `phone` takes E.164 or local form (region `TZ`); `email` is case-insensitive and must resolve to a single user, since `User.email` is not unique. A missing partner is `400`, an unknown partner ref `404`, none/mismatched identifiers `400` (`detail` carries the reason), and an unauthorised subject `403`. Callers may read their own balance, `is_staff`/`is_superuser` may read anyone's, and partner staff may read users linked to that partner.
 
 ### input_fields
 
 | Property                                                     | Purpose                                                                        |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `code`                                                       | Form key **and** submit key (balance API may use `name` — normalize to `code`) |
-| `label`, `type`, `is_required`, `help_text`, `default_value` | UI                                                                             |
+| `code`                                                       | Form key **and** submit key                                                    |
+| `label`, `type`, `is_required`, `help_text`, `default_value`, `schema` | UI                                                              |
 
-| `type`                 | Control    | Submit as |
-| ---------------------- | ---------- | --------- |
-| `text`                 | Text input | `string`  |
-| `boolean` / `checkbox` | Switch     | `boolean` |
+Field `type` comes from the provider-config field types (e.g. `string`, `phone_number`, `integer`, `decimal`, `float`, `date`, `time`, `datetime`, `boolean`). Build the control from `type`: text-like types (`string`, `phone_number`) use a text input submitted as a string; `boolean` submits a boolean; numeric/date types submit a matching value. Prefer the SDK helpers (`getInputFieldsForMethod` normalises legacy `name`→`code`, `defaultFieldValues`, `validateFieldValues`) over hand-mapping types.
 
 **Rules:** build form from **selected method only**; reset on method change; submit `{ [field.code]: value }`.
 
@@ -129,7 +130,7 @@ Subscriptions bill from the user's **partner-scoped wallet**. Base path: **`/sub
 **Billing vs subscribed partner:** `X-Partner-Id` / `?partner=` selects the wallet (stored as `meta.partner_id`). Optional subscribe body `subscribed_partner` and feature query `?subscribed_partner=` select the subscription row for entitlements (`subscribed_partner_id` / `subscribed_partner_code` on responses).
 
 - **Catalog:** `GET …/plans/` → subscribe with `costs[].slug` (not plan slug). Optional `?tags=` (AND), `?point=lng,lat` (geofence; null `service_area` excluded), `?includes=subscribed_plan_cost_id` (active PlanCost UUID or null). Detail: `GET …/plans/{plan_id}/`. Usage: `GET …/usage-by-plan/{plan_id}/`, `GET …/usage-by-id/{subscription_id}/`.
-- **Subscribe:** `POST …/` → `active: true` if funded; else `active: false` + `unpaid_invoices[]`; optional body `subscribed_partner`
+- **Subscribe:** `POST …/` → `201` + `active: true` if funded; `200` when an active subscription already exists for the slug; **`402`** + `active: false` + `unpaid_invoices[]` when underfunded; optional body `subscribed_partner`
 - **Features:** `GET …/features/{code}/access/` then `POST …/features/{code}/bill/` after each gated action; optional `?subscription_id=`, `?subscribed_partner=`, `?point=`
 - **Manage:** `change-plan/`, `cancel/`, `transactions/`
 - **Recovery:** wallet top-up (Path A) or pay dunning invoice uuid via Checkout B (Path B) — see [SUBSCRIPTIONS.md § Recovery](SUBSCRIPTIONS.md#recovery-playbook-underfunded-subscribe--failed-renewal)
@@ -163,7 +164,7 @@ Key fixtures: [subscriptions-list.json](fixtures/subscriptions-list.json), [subs
 1. `GET /invoices/api/public/{uuid}/`
 2. User picks method (`wallet` → redirect to top-up with invoice balance)
 3. `POST /invoices/api/public/{uuid}/pay/` → `{ "payment_method_code": "mpesa" }`
-4. Response: `payment_reference` and `process_url` (fixture: [fixtures/public-pay-init.json](fixtures/public-pay-init.json))
+4. Response: `payment_reference`, `process_url`, `payment_method_code`, `invoice_uuid`, `amount` (string), `currency` (fixture: [fixtures/public-pay-init.json](fixtures/public-pay-init.json)). Blocked invoices reject here with `400 { "detail": …, "code": "public_pay_not_allowed" }`
 5. Render selected method's `input_fields` — **submit on capture, not on `/pay/`**
 6. `POST /payments/process/{payment_reference}/` (no `/shop/api` prefix)
 
@@ -183,7 +184,7 @@ Key fixtures: [subscriptions-list.json](fixtures/subscriptions-list.json), [subs
 | Step                            | Key fields                                                                                     | Fixture                                                                                                                                                           |
 | ------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Balance + methods               | `wallet_id`, `balance`, `currency`, `balances[]`, `payment_methods[]`, synthetic `wallet.meta` | [balance-with-methods.json](fixtures/balance-with-methods.json)                                                                                                   |
-| Top-up confirmed                | `status: success` (sync providers / emulator)                                                  | [wallet-deposit-confirmed.json](fixtures/wallet-deposit-confirmed.json)                                                                                           |
+| Top-up confirmed                | Raw payment `status: confirmed` (sync fallback path; capture-style providers may instead return `waiting`/`redirect`) | [wallet-deposit-confirmed.json](fixtures/wallet-deposit-confirmed.json)                                                                                           |
 | Top-up redirect                 | `status: redirect`, `redirect_url`, `meta.intent`                                              | [wallet-deposit-redirect.json](fixtures/wallet-deposit-redirect.json)                                                                                             |
 | Invoice detail                  | items, totals, `external_invoice_reference`                                                    | [public-invoice-with-methods.json](fixtures/public-invoice-with-methods.json)                                                                                     |
 | Invoice blocked                 | `public_pay_blocked: true`, empty methods                                                      | [public-invoice-blocked.json](fixtures/public-invoice-blocked.json)                                                                                               |
@@ -191,11 +192,11 @@ Key fixtures: [subscriptions-list.json](fixtures/subscriptions-list.json), [subs
 | Capture waiting                 | `status: waiting`, provider STK initiated                                                      | [capture-success.json](fixtures/capture-success.json)                                                                                                             |
 | Capture redirect                | `status: redirect`, `redirect_url`                                                             | [capture-redirect.json](fixtures/capture-redirect.json)                                                                                                           |
 | Capture error                   | `status: error`, `detail`                                                                      | [capture-error.json](fixtures/capture-error.json)                                                                                                                 |
-| Webhook paid / pending / failed | `invoice_id`, `status`, `event_id`                                                             | [webhook-payment-paid.json](fixtures/webhook-payment-paid.json), [pending](fixtures/webhook-payment-pending.json), [failed](fixtures/webhook-payment-failed.json) |
+| Webhook payment succeeded / failed | Unified envelope `data.object` (`payment_reference`, `status`, amounts as strings) | [webhook-payment-succeeded.json](fixtures/webhook-payment-succeeded.json), [webhook-payment-failed.json](fixtures/webhook-payment-failed.json) |
 
 ### Standardized response envelope
 
-All payment capture, wallet deposit, and webhook responses use the same shape:
+Payment capture and wallet deposit go through the same provider-response helper, but bodies are not perfectly uniform across providers:
 
 ```json
 {
@@ -207,25 +208,19 @@ All payment capture, wallet deposit, and webhook responses use the same shape:
 
 | `status`     | Meaning                                              | Client action                  |
 | ------------ | ---------------------------------------------------- | ------------------------------ |
-| `"success"`  | Synchronous confirm (LIPA Pay, emulator)             | Done — poll invoice or balance |
-| `"waiting"`  | Async accepted (STK push, provider callback pending) | Wait for webhook               |
+| `"waiting"`  | Async accepted (STK push, provider callback pending) — the usual non-redirect capture outcome | Wait for webhook               |
 | `"redirect"` | Must open `redirect_url` in browser                  | Open URL                       |
 | `"error"`    | Validation or provider failure                       | Show `detail`                  |
+| `"confirmed"` | Sync-confirmed raw payment status (wallet-deposit fallback path) | Done — poll invoice or balance |
 
-Error responses include `code` (HTTP status) and omit `meta`:
-
-```json
-{ "status": "error", "code": 400, "detail": "Missing billing_phone" }
-```
-
-Webhook acknowledgement responses use `{ "status": "success"|"error", "detail": "..." }`.
+Error bodies carry `detail` and usually `meta`; a `code` field may be present but can differ from the HTTP status and may be `null` (some providers omit `meta`/`detail`, and generic failures return `500` with neither `code` nor `meta`). Wallet-deposit validation errors are plain field errors or `{"detail": …}` with no envelope — surface `detail`/field messages either way. Webhook acknowledgement responses (from your receiver) use `{ "received": true }` semantics — see §6.
 
 **Do not confuse** `status` (semantic API outcome) with raw django-payments status in webhook `data.object.status` (`confirmed`, `error`, etc.). Map webhook statuses via [status-map.json](status-map.json).
 
 ### Response statuses
 
 - **Redirect:** `status === 'redirect'` + `redirect_url`
-- **Success:** `status === 'success'` (sync confirm) or webhook `paid`, `confirmed`, `settled`, `completed`, `succeeded`
+- **Success:** webhook `paid`, `confirmed`, `settled`, `completed`, `succeeded` (capture itself does not return a sync `success` status)
 - **Pending:** `status === 'waiting'` (async) or webhook `pending`, `processing`, `preauth`
 
 Canonical status lists: [status-map.json](status-map.json)
@@ -238,6 +233,7 @@ Canonical status lists: [status-map.json](status-map.json)
 | ------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | GET    | `/shop/api/admin/partners/`                                       | Businesses linked to user → `X-Partner-Id`                                                                                                 |
 | GET    | `/subscriptions/api/subscriptions/`                               | List subscriptions + wallet balance (`?page=`/`?size=`, `?tags=`, `?point=`) — [subscriptions-list.json](fixtures/subscriptions-list.json) |
+| GET    | `/subscriptions/api/subscriptions/{id}/`                          | Single subscription (same shape as a list row)                                                                                              |
 | GET    | `/subscriptions/api/subscriptions/plans/`                         | Plan catalog — `?tags=`, `?point=`, `?includes=subscribed_plan_cost_id` — [subscription-plans.json](fixtures/subscription-plans.json)      |
 | GET    | `/subscriptions/api/subscriptions/plans/{plan_id}/`               | Plan detail — [subscription-plan-detail.json](fixtures/subscription-plan-detail.json)                                                      |
 | GET    | `/subscriptions/api/subscriptions/usage-by-plan/{plan_id}/`       | Usage for plan — [usage-by-plan-response.json](fixtures/usage-by-plan-response.json)                                                       |
@@ -253,9 +249,6 @@ Canonical status lists: [status-map.json](status-map.json)
 | GET    | `/subscriptions/api/subscriptions/balance/`                       | Balance + methods — [balance-with-methods.json](fixtures/balance-with-methods.json)                                                        |
 | GET    | `/subscriptions/api/subscriptions/user-balance/`                  | Balance by `?user_id=` / `?phone=` / `?email=` (partner required) — [user-balance.json](fixtures/user-balance.json)                        |
 | POST   | `/subscriptions/api/subscriptions/wallet-deposit/`                | Top-up — [wallet-deposit-request.json](fixtures/wallet-deposit-request.json)                                                               |
-
-**Idempotency:** send header `Idempotency-Key` (or `X-Idempotency-Key`) on `POST …/subscriptions/`, `POST …/wallet-deposit/`, and `POST …/features/{code}/bill/`. Same key replays the cached response for 24h. SDK: `subscribeToPlan`, `walletDeposit`, and `billFeatureUsage` accept `idempotencyKey`.
-
 | GET | `/invoices/api/public/{uuid}/` | Invoice + pay methods |
 | POST | `/invoices/api/public/{uuid}/pay/` | Start pay → `payment_reference` |
 | POST | `/payments/process/{ref}/` | Submit details (`action: capture`) — **root path, not under `/shop/api/`** |
@@ -270,6 +263,8 @@ Canonical status lists: [status-map.json](status-map.json)
 | DELETE | `/shop/api/admin/plan-costs/{id}/` | Delete plan cost (409 if in use) |
 | PATCH | `/shop/api/admin/plan-features/{id}/` | Update plan feature link |
 | DELETE | `/shop/api/admin/plan-features/{id}/` | Delete plan feature (409 if usage) |
+
+**Idempotency:** send header `Idempotency-Key` (or `X-Idempotency-Key`) on `POST …/subscriptions/`, `POST …/wallet-deposit/`, and `POST …/features/{code}/bill/`. Only **2xx** responses are cached (24h) and replayed for the same key+user+partner+route; failures release the key so a retry re-executes, and a concurrent same-key request receives `425`. `change-plan/` does **not** honour the header despite it appearing in the live schema. SDK: `subscribeToPlan`, `walletDeposit`, and `billFeatureUsage` accept `idempotencyKey`.
 
 ### Optional / alternate endpoints
 
@@ -287,7 +282,7 @@ Mobile clients **never** receive webhooks.
 
 ### Register an endpoint
 
-Partner-scoped via `X-Partner-Id`, using the **server admin token**:
+Partner scope is **optional**: send `X-Partner-Id` (or `?partner=`, or body `"partner": <int>`) to scope the endpoint to one partner, or omit all three for a global endpoint receiving every partner's events. Registration uses the **server admin token**:
 
 ```http
 POST /shop/api/admin/webhooks/endpoints/
@@ -307,14 +302,15 @@ Content-Type: application/json
 | Field               | Type                | Notes                                                       |
 | ------------------- | ------------------- | ----------------------------------------------------------- |
 | `url`               | string (required)   | Your HTTPS receiver endpoint                                |
-| `secret`            | string (write-only) | Signs `Fikashop-Signature`; never returned in responses     |
+| `secret`            | string (write-only) | Signs `Fikashop-Signature`; never returned in responses. **Always set one** — blank registers successfully but deliveries are unsigned |
 | `enabled`           | boolean             | Default `true`                                              |
-| `is_default`        | boolean             | Default `false`; `true` = default receiver for the partner  |
+| `is_default`        | boolean             | Default `false`; only orders fan-out — every enabled, subscribed endpoint still receives matching events |
+| `partner`           | int (optional body) | Partner scope alternative to the header/query               |
 | `subscribed_events` | array of strings    | Empty `[]` = all event types; otherwise allowed types below |
 
-Returns `201` with `{ id, uuid, url, enabled, is_default, subscribed_events, description, created_at, updated_at }` (no `secret`).
+Returns `201` with `{ id, uuid, url, enabled, is_default, subscribed_events, partner, description, created_at, updated_at }` (no `secret`).
 
-List/update/delete: `GET/PATCH/DELETE /shop/api/admin/webhooks/endpoints/{id}/`. Delivery log and replay: `GET /shop/api/admin/webhooks/events/`, `POST /shop/api/admin/webhooks/events/{event_id}/replay/`.
+List/update/delete: `GET/PATCH/DELETE /shop/api/admin/webhooks/endpoints/{id}/`. Delivery log and replay (returns `202` with per-attempt results): `GET /shop/api/admin/webhooks/events/`, `POST /shop/api/admin/webhooks/events/{event_id}/replay/`.
 
 Examples: [server-webhook-setup.ts](../docs/examples/server-webhook-setup.ts) (TS) · [server-webhook-setup.py](../docs/examples/server-webhook-setup.py) (Python)
 
@@ -354,10 +350,12 @@ Fixture: [fixtures/webhook-event-envelope.json](fixtures/webhook-event-envelope.
 | `payment.succeeded`                                         | Gateway payment confirmed                            |
 | `payment.failed` / `payment.cancelled`                      | Payment error or cancelled                           |
 | `payment.refunded`                                          | Refund posted                                        |
-| `invoice.created` / `invoice.updated` / `invoice.cancelled` | Invoice lifecycle                                    |
+| `invoice.created` / `invoice.updated` / `invoice.cancelled` / `invoice.deleted` | Invoice lifecycle                                    |
 | `invoice.payment_succeeded`                                 | Invoice paid or partially paid                       |
 | `invoice.settlement_posted` / `invoice.settlement_failed`   | Ledger settlement                                    |
+| `invoice.fiscal.submitted` / `invoice.fiscal.accepted` / `invoice.fiscal.rejected` | Fiscal (tax authority) submission state |
 | `wallet.deposit_succeeded`                                  | Wallet top-up credited                               |
+| `wallet.transfer_succeeded`                                 | Peer-to-peer wallet transfer credited                |
 | `subscription.created`                                      | User subscribed via API                              |
 | `subscription.updated`                                      | Activation, renewal, dunning recovery, billing state, scheduled cancel / reactivate |
 | `subscription.cancelled`                                    | Final cancel at period end (or immediate) |
@@ -371,37 +369,26 @@ Correlate invoice pay via `data.object.external_invoice_reference` or `invoice_u
 
 Provider callbacks (e.g. M-Pesa, ClickPesa) hit `/payments/webhook/{variant}/` on fikashop's server. You do not implement these — subscribe to unified outbound events instead.
 
-### Verify
-
-- Header: `Fikashop-Signature: t={unix},v1={hex}` over `{unix}.` + raw body bytes
-- Verify **raw request bytes** — do not re-serialize JSON
-
-Fixture: [fixtures/webhook-event-envelope.json](fixtures/webhook-event-envelope.json)
-
-### Payload
-
-Stripe-style envelope (`id`, `type`, `data.object`) — see Delivered envelope above.
-
 ### Handler steps
 
-1. Verify `Fikashop-Signature` → `403` if invalid
+1. Verify `Fikashop-Signature` over `{timestamp}.{raw_body}` → `403` if invalid (skip only when the endpoint was registered with a blank secret — deliveries are then unsigned)
 2. Parse JSON; use envelope `id` as `event_id`
 3. Duplicate `event_id` → `200 { "received": true, "duplicate": true }`
 4. Route by `type` → `200 { "received": true }`
 
-**Libraries:** `packages/python` (`process_unified_webhook`, `create_webhook_router`, `verify_unified_fikashop_signature`), `packages/ts` (`processUnifiedWebhook`, `createWebhookRouter`, `verifyUnifiedFikashopSignature`, poll helpers).
+**Libraries:** TS — `processUnifiedWebhook` (accepts a `router`), `createWebhookRouter`, `verifyUnifiedFikashopSignature`. Python — `process_unified_webhook` (takes a **handler**, no `router` argument — wrap `create_webhook_router` in your handler), `verify_unified_fikashop_signature`. Examples: [express_webhook.ts](../docs/examples/express_webhook.ts), [fastapi_webhook.py](../docs/examples/fastapi_webhook.py), [django_reference.md](../docs/examples/django_reference.md).
 
 ### Local test
 
-Use the signed envelope fixture and `verify_unified_fikashop_signature` / `verifyUnifiedFikashopSignature` against a `Fikashop-Signature` header.
+Use the signed envelope fixture ([webhook-signed-request.txt](fixtures/webhook-signed-request.txt)) and `verify_unified_fikashop_signature` / `verifyUnifiedFikashopSignature` against its `Fikashop-Signature` header.
 
 ---
 
 ## 7. Pitfalls
 
-- Submit `input_fields` keyed by `code`, not `label` or `name`
+- Submit `input_fields` keyed by `code`, not `label`
 - Re-serializing JSON before HMAC breaks signatures
-- Missing partner config before API calls
+- Registering webhooks with a blank `secret` (deliveries are unsigned) or assuming `X-Partner-Id` is mandatory before calling wallet APIs (it is optional except on `user-balance/`/`wallet-debit/`; absent = global wallet)
 - Relying only on client refresh after redirect — use webhooks for final state
 - Prefixing `/payments/process/` with `/shop/api/` (wrong — `/payments/` is root-mounted)
 - Subscribing before wallet has sufficient balance — top up first (Checkout A) or handle inactive subscription retry

@@ -7,6 +7,8 @@ this from client bundles (React Native, Expo, browser).
 
 After registration, fikashop delivers Stripe-style event envelopes to your URL.
 See fastapi_webhook.py or django_reference.md for receiver examples.
+
+Requires: pip install requests
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ BASE_URL = os.environ.get("FIKASHOP_API_URL", "https://api.fikashop.app").rstrip
 ADMIN_TOKEN = os.environ.get("FIKASHOP_ADMIN_ACCESS_TOKEN", "")
 PARTNER_CODE = os.environ.get("FIKASHOP_PARTNER_CODE", "")
 WEBHOOK_URL = os.environ.get("FIKASHOP_WEBHOOK_URL", "https://your-app.example/webhooks/fikashop")
-WEBHOOK_SECRET = os.environ.get("FIKASHOP_WEBHOOK_SECRET", "whsec_change_me")
+WEBHOOK_SECRET = os.environ.get("FIKASHOP_WEBHOOK_SECRET", "")
 
 ENDPOINTS_URL = f"{BASE_URL}/shop/api/admin/webhooks/endpoints/"
 
@@ -30,6 +32,10 @@ def headers() -> dict[str, str]:
         raise SystemExit("Set FIKASHOP_ADMIN_ACCESS_TOKEN (dashboard Settings → API keys)")
     if not PARTNER_CODE:
         raise SystemExit("Set FIKASHOP_PARTNER_CODE")
+    if not WEBHOOK_SECRET:
+        raise SystemExit(
+            "Set FIKASHOP_WEBHOOK_SECRET to the shared secret your receiver will verify with"
+        )
     return {
         "Authorization": f"Bearer {ADMIN_TOKEN}",
         "Content-Type": "application/json",

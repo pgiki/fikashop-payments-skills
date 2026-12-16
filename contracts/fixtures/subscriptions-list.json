@@ -1,10 +1,10 @@
 {
-  "balance": "25000.0000",
+  "balance": 25000.0,
   "currency": "TZS",
   "balances": [
     {
       "currency": "TZS",
-      "amount": "25000.0000"
+      "amount": 25000.0
     }
   ],
   "page": 1,

@@ -1,0 +1,5321 @@
+openapi: 3.0.3
+info:
+  title: FikaChu Shop API
+  version: 1.0.0
+  description: |
+    HTTP API for **e-commerce, checkout, catalog, domains, invoicing, menus, and retailer tools**. Use this specification to discover endpoints, request and response shapes, and authentication. Interactive docs are usually available at `/docs/` on the API host.
+
+    ## Authentication
+
+    This API validates OAuth 2.0 access tokens; it does not issue shopper credentials. For a Fikashop storefront, obtain a token from the OIDC issuer provided during onboarding (Authorization Code + PKCE for browser and mobile apps), then send `Authorization: Bearer <access_token>` on authenticated requests. Do not send a client secret from a browser or mobile app.
+
+    A storefront cart also uses the `Session-Id` request header. This identifies the shopper's cart session; it is not a substitute for a Bearer token on protected account and order operations. Partner-scoped storefront requests use `X-Partner-Id` (partner numeric ID or code). See the parameter descriptions and the integration guide for the exact route-specific requirements.
+
+    ## Lists, search, and sorting
+
+    - Many lists accept **`page`** and optional **`size`** query parameters. Response shapes vary by endpoint: follow that operation's response schema; some endpoints return arrays or named objects rather than the **PaginatedResponse** pattern.
+    - Individual operations document any extra query parameters for **filters**, **search**, or **sort order** when supported.
+paths:
+  /shop/api/admin/partners/:
+    get:
+      operationId: shop_api_admin_partners_list
+      description: A base class for all viewset
+      parameters:
+        - name: dist
+          required: false
+          in: query
+          schema:
+            type: number
+            format: float
+            default: 1000
+          description: Represents **Distance** in **Distance to point** filter. Default value is used only if ***point*** is passed.
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - name: in_bbox
+          required: false
+          in: query
+          description: "Specify a bounding box as filter: in_bbox=min_lon,min_lat,max_lon,max_lat"
+          schema:
+            type: array
+            items:
+              type: number
+              format: float
+            minItems: 4
+            maxItems: 4
+            example:
+              - 0
+              - 0
+              - 10
+              - 10
+          style: form
+          explode: false
+        - name: ordering
+          required: false
+          in: query
+          description: Which field to use when ordering the results.
+          schema:
+            type: string
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: point
+          required: false
+          in: query
+          description: Point represented in **x,y** format. Represents **point** in **Distance to point filter**
+          schema:
+            type: array
+            items:
+              type: number
+              format: float
+            minItems: 2
+            maxItems: 2
+            example:
+              - 0
+              - 10
+          style: form
+          explode: false
+        - name: search
+          required: false
+          in: query
+          description: A search term.
+          schema:
+            type: string
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedShopPartnerListList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedShopPartnerListList"
+          description: ""
+  /subscriptions/api/subscriptions/:
+    get:
+      operationId: subscriptions_api_subscriptions_list
+      description: |-
+        Returns the caller's subscriptions and **partner-scoped wallet balance**.
+
+        **Partner context (billing / wallet scope)**
+
+        Controls which partner-scoped wallet is debited, credited, and stored on
+        ``UserSubscription.meta`` for renewals.
+
+        | Source | Precedence |
+        |--------|------------|
+        | Query ``?partner=`` | 1 (highest) |
+        | Header ``X-Partner-Id`` | 2 |
+        | Session ``partner_id`` | 3 (browser sessions only) |
+
+        **Value:** integer primary key **or** string partner ``code`` (e.g. ``fikashop-platform``,
+        ``acme-mobility``).
+
+        Use the **same** billing partner on subscribe, balance, wallet-deposit, transactions,
+        change-plan, cancel, and feature bill endpoints.
+
+        The top-level ``balance`` is the amount in the default currency; ``currency`` names it and
+        ``balances`` lists every currency the wallet holds (default currency first, then
+        alphabetical). A wallet is one ledger account per (user, partner) holding every currency it
+        has been posted in.
+
+        **Pagination:** ``?page=`` / ``?size=`` (same envelope as wallet transactions:
+        ``page``, ``count``, ``total_pages``, ``next``, ``previous``, ``is_paginated``).
+        The subscription page is under ``subscriptions`` (not ``results``).
+
+        **Filters:**
+        - ``?tags=`` — comma-separated plan tag names; AND semantics (plan must have every tag)
+        - ``?point=longitude,latitude`` — geofence (see point parameter)
+
+        Each subscription includes:
+
+        | Field | Meaning |
+        |-------|---------|
+        | ``subscribed_partner_id`` / ``subscribed_partner_code`` | **Subscribed partner** (FK) — business the plan applies to |
+        | ``meta.partner_id`` / ``meta.partner_code`` | **Billing partner** — wallet used for renewals |
+        | ``unpaid_invoices[]`` | Pending dunning invoices linked via ``Invoice.subject`` |
+        | ``feature_usage[]`` | Metered feature counters for the current period |
+        | ``recovery`` | Hint when inactive (`wallet_topup`, `pay_dunning_invoice`, or `none`) |
+        | ``links`` | Absolute URLs to invoices, wallet transactions, and balance |
+
+        Filter client-side on ``active``, ``cancelled``, and ``unpaid_invoices`` when needed.
+      summary: List subscriptions and wallet balance
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: page
+          schema:
+            type: integer
+          description: Page number (1-based).
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: query
+          name: point
+          schema:
+            type: string
+          description: Optional geofence as ``longitude,latitude`` (SRID 4326). When set, only rows whose plan has a non-null ``service_area`` that covers the point are included (unfenced / null ``service_area`` excluded). Malformed values → ``400``.
+        - in: query
+          name: size
+          schema:
+            type: integer
+          description: Page size (max 10000; default matches API pagination).
+        - in: query
+          name: tags
+          schema:
+            type: string
+          description: Comma-separated plan tag names. Returns subscriptions whose plan is tagged with every listed value (AND semantics).
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubscriptionListResponse"
+            text/html:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubscriptionListResponse"
+          description: ""
+    post:
+      operationId: subscriptions_api_subscriptions_create
+      description: |-
+        Subscribe the authenticated user to a **plan cost slug** from ``GET …/plans/``.
+
+        ## Partner scopes (billing vs subscribed)
+
+        **Partner context (billing / wallet scope)**
+
+        Controls which partner-scoped wallet is debited, credited, and stored on
+        ``UserSubscription.meta`` for renewals.
+
+        | Source | Precedence |
+        |--------|------------|
+        | Query ``?partner=`` | 1 (highest) |
+        | Header ``X-Partner-Id`` | 2 |
+        | Session ``partner_id`` | 3 (browser sessions only) |
+
+        **Value:** integer primary key **or** string partner ``code`` (e.g. ``fikashop-platform``,
+        ``acme-mobility``).
+
+        Use the **same** billing partner on subscribe, balance, wallet-deposit, transactions,
+        change-plan, cancel, and feature bill endpoints.
+
+        **Body ``subscribed_partner`` (subscribe only)**
+
+        Optional. Sets which business **the subscription applies to** (``UserSubscription.subscribed_partner`` FK).
+        Returned on the subscription as top-level ``subscribed_partner_id`` / ``subscribed_partner_code``.
+
+        This is **not** the billing partner: request ``?partner=`` / ``X-Partner-Id`` still controls
+        the wallet and ``meta.partner_id``.
+
+        | JSON type | Meaning |
+        |-----------|---------|
+        | ``integer`` | Partner primary key |
+        | ``string`` | Partner ``code`` / slug |
+
+        Omit when subscribed features apply to the user globally (no shop-specific entitlements).
+        The caller must be linked to the partner (or be a superuser).
+
+        ## Slug-first resolution
+
+        If ``plan_cost_slug`` matches an existing ``PlanCost``, that row is reused and bootstrap
+        fields (``plan``, ``cost``, ``features``, …) are ignored.
+
+        When the slug is **new**, the ``plan`` block is required so both ``SubscriptionPlan`` and
+        ``PlanCost`` can be created (platform integrators normally use slugs from the catalog only).
+
+        ## Activation and wallet
+
+        After creating ``UserSubscription``, ``PlanManager.process_new()`` runs immediately:
+
+        - **Sufficient wallet balance** → ``201 Created``, ``active: true``, ``date_billing_next`` set
+        - **Insufficient balance** → ``402 Payment Required``; body includes the subscription row,
+          ``unpaid_invoices[]``, and ``recovery.recommended_action`` (`wallet_topup` | `pay_dunning_invoice`)
+
+        ## Idempotency
+
+        ``Idempotency-Key`` (or ``X-Idempotency-Key``) is **optional but
+        recommended**, especially for offline or retry-heavy clients.
+
+        - When supplied: 2xx responses replay for 24 hours; business failures
+          (402) re-execute, and re-subscribing to the same plan reuses the open
+          subscription row (same id, same pending invoice) instead of minting a
+          duplicate — except VPS/email-hosting plans, where a second *active*
+          purchase mints a new entitlement while failed retries still reuse the
+          pending row.
+        - When omitted on VPS/email-hosting plans, a short server-side dedupe
+          window (``SUBSCRIBE_DEDUPE_SECONDS``, default 30s) returns the
+          just-minted active subscription for a repeat request, and a concurrent
+          duplicate receives ``409`` with code
+          ``subscription_purchase_in_progress``. A deliberate second purchase
+          should wait out the window.
+
+        ## Correlation fields
+
+        ``client_reference`` and ``metadata`` persist on ``UserSubscription.meta`` and appear in
+        subscription webhooks.
+      summary: Subscribe to a plan
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+          description: "Optional idempotency key for safe POST retries (24h replay window). Alias: ``X-Idempotency-Key``."
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+      tags:
+        - subscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubscribeToPlanInputRequest"
+            examples:
+              CatalogSlug(billingPartnerViaHeader):
+                value:
+                  plan_cost_slug: pro-monthly
+                summary: Catalog slug (billing partner via header)
+                description: Reuse an existing PlanCost; wallet debited on ``X-Partner-Id`` partner.
+              ShopSubscribedPartner(code):
+                value:
+                  plan_cost_slug: pro-monthly
+                  subscribed_partner: shop-a
+                summary: Shop subscribed partner (code)
+                description: Bill wallet on request partner; entitlements apply to partner code ``shop-a``.
+              ShopSubscribedPartner(numericId):
+                value:
+                  plan_cost_slug: pro-monthly
+                  subscribed_partner: 42
+                summary: Shop subscribed partner (numeric id)
+              WithCorrelationMetadata:
+                value:
+                  plan_cost_slug: pro-monthly
+                  subscribed_partner: shop-a
+                  client_reference: order-8842
+                  metadata:
+                    cart_id: cart-99
+                    source: mobile_checkout
+                summary: With correlation metadata
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/SubscribeToPlanInputRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/SubscribeToPlanInputRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+          description: ""
+        "400":
+          description: "Validation error: unknown ``subscribed_partner`` code/id, missing ``plan`` block for new slug, invalid metadata, etc."
+        "402":
+          description: Paid plan could not be activated (typically insufficient wallet balance). Response body includes the ``UserSubscription`` payload, ``unpaid_invoices[]``, and ``recovery`` hints.
+        "403":
+          description: Caller is not linked to the subscribed partner.
+        "404":
+          description: Billing partner from request context was not found.
+        "409":
+          description: A purchase for this plan is already in progress (concurrent duplicate subscribe). Wait a moment and retry; no charge was attempted.
+  /subscriptions/api/subscriptions/{id}/:
+    get:
+      operationId: subscriptions_api_subscriptions_retrieve
+      description: |-
+        ``GET /subscriptions/<id>/``
+
+        One subscription with the same shape as the ``list`` rows (plan,
+        cost, dates, status flags, feature usage, unpaid invoices).
+        Scoped to the caller (or support-selected subject) — foreign ids 404.
+      summary: Retrieve a subscription
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: UserSubscription primary key.
+          required: true
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+          description: ""
+        "404":
+          description: Subscription not found or not owned by caller.
+  /subscriptions/api/subscriptions/plans/:
+    get:
+      operationId: subscriptions_api_subscriptions_plans_list
+      description: |-
+        Read-only plan catalog for integrators. Pick a ``costs[].slug`` value for ``plan_cost_slug`` on subscribe.
+
+        **Partner context (billing / wallet scope)**
+
+        Controls which partner-scoped wallet is debited, credited, and stored on
+        ``UserSubscription.meta`` for renewals.
+
+        | Source | Precedence |
+        |--------|------------|
+        | Query ``?partner=`` | 1 (highest) |
+        | Header ``X-Partner-Id`` | 2 |
+        | Session ``partner_id`` | 3 (browser sessions only) |
+
+        **Value:** integer primary key **or** string partner ``code`` (e.g. ``fikashop-platform``,
+        ``acme-mobility``).
+
+        Use the **same** billing partner on subscribe, balance, wallet-deposit, transactions,
+        change-plan, cancel, and feature bill endpoints.
+
+        With partner context, returns **platform templates** (``partner_id: null``) plus plans owned by
+        that partner. Filter with ``?tags=enterprise,featured`` (AND — plan must have every tag).
+      summary: Subscription plan catalog
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: includes
+          schema:
+            type: string
+          description: "Comma-separated optional fields. Supported: ``subscribed_plan_cost_id`` (PlanCost id of the caller's active subscription on that plan, or null)."
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: query
+          name: point
+          schema:
+            type: string
+          description: Optional geofence as ``longitude,latitude`` (SRID 4326). When set, only rows whose plan has a non-null ``service_area`` that covers the point are included (unfenced / null ``service_area`` excluded). Malformed values → ``400``.
+        - in: query
+          name: tags
+          schema:
+            type: string
+          description: Comma-separated plan tag names. Returns plans tagged with every listed value (AND semantics).
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubscriptionPlanCatalog"
+            text/html:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubscriptionPlanCatalog"
+          description: ""
+  /subscriptions/api/subscriptions/plans/{plan_id}/:
+    get:
+      operationId: subscriptions_api_subscriptions_plans_retrieve
+      description: Return a single ``SubscriptionPlan`` from the partner-scoped catalog (same visibility rules as ``GET …/plans/``), with nested costs and features.
+      summary: Subscription plan detail
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: includes
+          schema:
+            type: string
+          description: "Comma-separated optional fields. Supported: ``subscribed_plan_cost_id``."
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: path
+          name: plan_id
+          schema:
+            type: string
+            format: uuid
+          description: SubscriptionPlan primary key.
+          required: true
+        - in: query
+          name: point
+          schema:
+            type: string
+          description: Optional geofence as ``longitude,latitude`` (SRID 4326). When set, only rows whose plan has a non-null ``service_area`` that covers the point are included (unfenced / null ``service_area`` excluded). Malformed values → ``400``.
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPlanCatalog"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPlanCatalog"
+          description: ""
+        "404":
+          description: Plan not found in catalog scope.
+  /subscriptions/api/subscriptions/usage-by-plan/{plan_id}/:
+    get:
+      operationId: subscriptions_api_subscriptions_usage_by_plan_retrieve
+      description: Return the caller's ``UserSubscription`` for the given plan (includes ``feature_usage``). Prefer the latest active, non-cancelled row.
+      summary: Subscription usage for a plan
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: path
+          name: plan_id
+          schema:
+            type: string
+            format: uuid
+          description: SubscriptionPlan primary key.
+          required: true
+        - in: query
+          name: point
+          schema:
+            type: string
+          description: Optional geofence as ``longitude,latitude`` (SRID 4326). When set, only rows whose plan has a non-null ``service_area`` that covers the point are included (unfenced / null ``service_area`` excluded). Malformed values → ``400``.
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+          description: ""
+        "404":
+          description: No matching subscription for this user and plan.
+  /subscriptions/api/subscriptions/usage-by-id/{subscription_id}/:
+    get:
+      operationId: subscriptions_api_subscriptions_usage_by_id_retrieve
+      description: Return the caller's ``UserSubscription`` for the given id (includes ``feature_usage``).
+      summary: Subscription usage by subscription id
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: path
+          name: subscription_id
+          schema:
+            type: string
+            format: uuid
+          description: UserSubscription primary key.
+          required: true
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+          description: ""
+        "404":
+          description: Subscription not found or not owned by caller.
+  /subscriptions/api/subscriptions/plan-options/:
+    get:
+      operationId: subscriptions_api_subscriptions_plan_options_list
+      description: |-
+        ``GET /subscriptions/plan-options/``
+
+        Lists plan costs available for plan changes/subscriptions.
+
+        Optional ``?point=longitude,latitude`` returns only costs whose plan
+        has a non-null ``service_area`` that covers the point.
+
+        Optional ``for_subscription`` (query): for change-plan, returns only other
+        ``PlanCost`` rows on the same ``SubscriptionPlan``, excluding the current
+        cost. Without this param, returns all plan costs.
+      summary: Available plan options
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: for_subscription
+          schema:
+            type: string
+            format: uuid
+          description: Optional ``UserSubscription`` id (must belong to the caller). When set, returns only other ``PlanCost`` rows on that subscription's ``SubscriptionPlan``, excluding the current cost (alternate billing options for change-plan).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: query
+          name: point
+          schema:
+            type: string
+          description: Optional geofence as ``longitude,latitude`` (SRID 4326). When set, only rows whose plan has a non-null ``service_area`` that covers the point are included (unfenced / null ``service_area`` excluded). Malformed values → ``400``.
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlanCostOption"
+            text/html:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlanCostOption"
+          description: ""
+  /subscriptions/api/subscriptions/balance/:
+    get:
+      operationId: subscriptions_api_subscriptions_balance_retrieve
+      description: "Returns wallet id, balance, and deposit-eligible ``payment_methods`` (cash excluded; includes synthetic ``wallet`` when the balance is positive). ``balance`` is in the default currency; ``balances`` lists every currency the wallet holds (default currency first, then alphabetical). Partner scope: query ``?partner=`` or header ``X-Partner-Id`` (integer id or code)."
+      summary: Wallet balance and deposit payment methods
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: country
+          schema:
+            type: string
+          description: ISO 3166-1 alpha-2 country code (e.g. ``TZ``). Only lists payment methods available in that country; methods with no countries configured match every country.
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionBalanceResponse"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/SubscriptionBalanceResponse"
+          description: ""
+  /subscriptions/api/subscriptions/user-balance/:
+    get:
+      operationId: subscriptions_api_subscriptions_user_balance_retrieve
+      description: |-
+        Wallet balance per currency for a user, selected by **at least one** of ``?user_id=``, ``?phone=`` or ``?email=``, scoped to the partner resolved from the request. Sending none is a ``400``. When several identifiers are supplied they must all resolve to the same user; identifiers resolving to different users are a ``400``, while a well-formed identifier matching no user is ignored as long as another supplied identifier resolves. 
+
+        ``phone`` is normalised to E.164 (default region ``TZ``) so local and international formats both match; ``email`` is matched case-insensitively. An email matching several users is rejected, because ``User.email`` is not unique. 
+
+        **Partner context is required** (``?partner=``, then ``X-Partner-Id``, then ``session['partner_id']``): a missing partner is a ``400``, an id/code matching no row is a ``404``. 
+
+        **Authorization:** a caller may read their own balance; ``is_staff`` / ``is_superuser`` may read any user; partner staff may read users linked to the resolved partner. Anything else is a ``403``.
+      summary: Partner-scoped wallet balance for a user
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: email
+          schema:
+            type: string
+          description: Target user email, matched case-insensitively against ``User.email`` and ``accounts.UserEmail``. Must resolve to exactly one user — ``User.email`` is not unique, so an ambiguous match is a ``400`` rather than an arbitrary pick. May be combined with ``user_id`` and/or ``phone``; identifiers resolving to different users are a ``400``.
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: query
+          name: phone
+          schema:
+            type: string
+          description: Target user phone number, E.164 (``+255712345678``) or local (``0712345678``, default region ``TZ``). May be combined with ``user_id`` and/or ``email``; identifiers resolving to different users are a ``400``. ``UserPhoneNumber.phone_number`` is unique, so a phone can only match one user.
+        - in: query
+          name: user_id
+          schema:
+            type: integer
+          description: |-
+            Target user primary key. May be combined with ``phone`` and/or ``email``; when several identifiers are supplied they must all resolve to the same user, otherwise the request is a ``400``.
+
+            The returned balance is scoped to the partner resolved from the request, so partner context is required.
+
+            **Authorization:** callers may read their own balance; ``is_staff`` / ``is_superuser`` may read any user; partner staff may read users linked to the resolved partner. Anything else is a ``403``.
+
+            **Errors:** ``400`` when the identifier is missing, ambiguous, malformed or unknown, or when partner context is absent; ``404`` when the partner ref matches no row.
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserBalanceResponse"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserBalanceResponse"
+          description: ""
+        "400":
+          description: Identifier missing, ambiguous, malformed or unknown, or partner context absent. Errors are keyed on ``user_id``, ``phone``, ``email``, ``partner``, or ``detail``.
+        "403":
+          description: Caller may not read this user's balance for this partner.
+        "404":
+          description: Partner ref from the request matched no partner row.
+  /subscriptions/api/subscriptions/payment-methods/:
+    get:
+      operationId: subscriptions_api_subscriptions_payment_methods_list
+      description: |-
+        ``GET /subscriptions/payment-methods/``
+
+        Returns all payment methods available for the resolved partner.  If
+        the user has a positive wallet balance it is also included as a
+        selectable ``wallet`` entry.
+
+        Query params:
+            ``exclude_codes`` — comma-separated list of ``source_type`` codes
+            to omit from the result.  Example:
+            ``?exclude_codes=cash,wallet``
+            ``country`` — optional ISO 3166-1 alpha-2 code; only lists
+            methods available in that country.
+
+        Response: JSON array of payment-method objects (same shape as the
+        Oscar checkout payment methods endpoint).
+      summary: Payment methods for partner (optional exclusions)
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: country
+          schema:
+            type: string
+          description: ISO 3166-1 alpha-2 country code (e.g. ``TZ``). Only lists payment methods available in that country; methods with no countries configured match every country.
+        - in: query
+          name: exclude_codes
+          schema:
+            type: string
+          description: Comma-separated `source_type` codes to omit (e.g. `cash,wallet`).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShopCheckoutPaymentMethodSerializer"
+            text/html:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShopCheckoutPaymentMethodSerializer"
+          description: ""
+  /subscriptions/api/subscriptions/wallet-deposit/:
+    post:
+      operationId: subscriptions_api_subscriptions_wallet_deposit_create
+      description: Credits the partner-scoped wallet that matches this request's partner resolution (same as ``GET …/balance/``). Deposit-eligible payment methods are listed on ``GET …/balance/``. Use the same ``partner`` query or ``X-Partner-Id`` header when verifying balance after a top-up.
+      summary: Wallet deposit — initiate gateway top-up
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+          description: "Optional idempotency key for safe POST retries (24h replay window). Alias: ``X-Idempotency-Key``."
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+      tags:
+        - subscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WalletDepositInputRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/WalletDepositInputRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/WalletDepositInputRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+            text/html:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: Delegated to the payment provider (redirect URL, input fields, synchronous confirmation, etc.).
+  /subscriptions/api/subscriptions/features/{feature_code}/access/:
+    get:
+      operationId: subscriptions_api_subscriptions_features_access_retrieve
+      description: |-
+        Check whether the caller's subscription grants access to **feature_code**, including quota,
+        rate, and usage counters.
+
+        **Partner context (billing / wallet scope)**
+
+        Controls which partner-scoped wallet is debited, credited, and stored on
+        ``UserSubscription.meta`` for renewals.
+
+        | Source | Precedence |
+        |--------|------------|
+        | Query ``?partner=`` | 1 (highest) |
+        | Header ``X-Partner-Id`` | 2 |
+        | Session ``partner_id`` | 3 (browser sessions only) |
+
+        **Value:** integer primary key **or** string partner ``code`` (e.g. ``fikashop-platform``,
+        ``acme-mobility``).
+
+        Use the **same** billing partner on subscribe, balance, wallet-deposit, transactions,
+        change-plan, cancel, and feature bill endpoints.
+
+        When ``?subscribed_partner=`` is present, the active subscription whose **subscribed partner**
+        FK matches is selected (not merely the latest subscription). Billing partner context does
+        **not** select the subscription row.
+
+        Optional ``subscription_id`` query selects a specific active subscription owned by the caller.
+
+        Always call this **before** gating UI or API actions. For metered features, follow with
+        ``POST …/features/{code}/bill/``.
+      summary: Check feature access for the current subscription
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: path
+          name: feature_code
+          schema:
+            type: string
+            pattern: ^[-\w]+$
+          required: true
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: query
+          name: point
+          schema:
+            type: string
+          description: Optional geofence as ``longitude,latitude`` (SRID 4326). When set, only rows whose plan has a non-null ``service_area`` that covers the point are included (unfenced / null ``service_area`` excluded). Malformed values → ``400``.
+        - in: query
+          name: subscribed_partner
+          schema:
+            type: string
+          description: "Subscribed partner: integer PK or string code. Filters which active ``UserSubscription`` row is evaluated for feature access/bill. Distinct from billing partner ``?partner=`` / ``X-Partner-Id``."
+        - in: query
+          name: subscription_id
+          schema:
+            type: string
+            format: uuid
+          description: Optional ``UserSubscription`` UUID (must belong to the caller and be active). When omitted, the active subscription with the latest ``date_billing_start`` is used, optionally filtered by ``?subscribed_partner=``.
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeatureAccessResponse"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/FeatureAccessResponse"
+          description: ""
+        "403":
+          description: No matching active subscription or billing window invalid.
+        "404":
+          description: Unknown feature code.
+  /subscriptions/api/subscriptions/features/{feature_code}/bill/:
+    post:
+      operationId: subscriptions_api_subscriptions_features_bill_create
+      description: |-
+        Record usage for **feature_code** and debit the wallet when overage or usage-based charges apply.
+
+        **Partner context (billing / wallet scope)**
+
+        Controls which partner-scoped wallet is debited, credited, and stored on
+        ``UserSubscription.meta`` for renewals.
+
+        | Source | Precedence |
+        |--------|------------|
+        | Query ``?partner=`` | 1 (highest) |
+        | Header ``X-Partner-Id`` | 2 |
+        | Session ``partner_id`` | 3 (browser sessions only) |
+
+        **Value:** integer primary key **or** string partner ``code`` (e.g. ``fikashop-platform``,
+        ``acme-mobility``).
+
+        Use the **same** billing partner on subscribe, balance, wallet-deposit, transactions,
+        change-plan, cancel, and feature bill endpoints.
+
+        Subscription selection follows the same rules as **feature access** (``?subscribed_partner=``
+        filter + optional ``subscription_id``). Wallet debits use the billing partner from request context.
+
+        Supports ``Idempotency-Key`` for safe retries on network failure (recommended after a successful
+        client-side action).
+      summary: Bill (record usage) for a subscription feature
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+          description: "Optional idempotency key for safe POST retries (24h replay window). Alias: ``X-Idempotency-Key``."
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: path
+          name: feature_code
+          schema:
+            type: string
+            pattern: ^[-\w]+$
+          required: true
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: query
+          name: point
+          schema:
+            type: string
+          description: Optional geofence as ``longitude,latitude`` (SRID 4326). When set, only rows whose plan has a non-null ``service_area`` that covers the point are included (unfenced / null ``service_area`` excluded). Malformed values → ``400``.
+        - in: query
+          name: subscribed_partner
+          schema:
+            type: string
+          description: "Subscribed partner: integer PK or string code. Filters which active ``UserSubscription`` row is evaluated for feature access/bill. Distinct from billing partner ``?partner=`` / ``X-Partner-Id``."
+        - in: query
+          name: subscription_id
+          schema:
+            type: string
+            format: uuid
+          description: Optional ``UserSubscription`` UUID (must belong to the caller and be active). When omitted, the active subscription with the latest ``date_billing_start`` is used, optionally filtered by ``?subscribed_partner=``.
+      tags:
+        - subscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeatureBillInputRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/FeatureBillInputRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/FeatureBillInputRequest"
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeatureBillResponse"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/FeatureBillResponse"
+          description: ""
+        "400":
+          description: Feature not billable or not on plan.
+        "402":
+          description: Insufficient wallet balance.
+        "403":
+          description: No matching active subscription or billing window invalid.
+        "404":
+          description: Unknown feature code.
+        "429":
+          description: Quota or rate limit exceeded.
+  /subscriptions/api/subscriptions/change-plan/:
+    post:
+      operationId: subscriptions_api_subscriptions_change_plan_create
+      description: Switch an existing subscription to another ``PlanCost`` slug. ``effective_mode=immediate`` credits unused time on the current plan, charges the full new plan cost, and restarts the billing window. ``effective_mode=next_cycle`` keeps the current plan and schedules the target for the next renewal. Insufficient wallet balance → ``402`` (plan unchanged). Billing uses the request partner wallet.
+      summary: Change current subscription plan
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+          description: "Optional idempotency key for safe POST retries (24h replay window). Alias: ``X-Idempotency-Key``."
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+      tags:
+        - subscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePlanInputRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/ChangePlanInputRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ChangePlanInputRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+          description: ""
+        "400":
+          description: Invalid slug, cancelled subscription, or already on plan.
+        "402":
+          description: Insufficient wallet balance for immediate plan change.
+        "404":
+          description: Subscription or plan cost not found.
+  /subscriptions/api/subscriptions/cancel/:
+    post:
+      operationId: subscriptions_api_subscriptions_cancel_create
+      description: Default ``mode=at_period_end`` keeps access until the paid period ends (``active=True, cancel_at_period_end=True``), stops future renewals, voids open renewal/dunning invoices, and defers email/VPS suspend+cancel to expiry — no prorated refund. ``mode=immediate`` revokes now. Idempotent; scheduled-cancel can be undone via ``POST …/reactivate/``.
+      summary: Cancel a subscription (user-initiated)
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+      tags:
+        - subscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelSubscriptionInputRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/CancelSubscriptionInputRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CancelSubscriptionInputRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+          description: ""
+        "404":
+          description: Subscription not found or not owned by caller.
+  /subscriptions/api/subscriptions/reactivate/:
+    post:
+      operationId: subscriptions_api_subscriptions_reactivate_create
+      description: Clears ``cancel_at_period_end`` before the period ends so renewals resume and access continues uninterrupted.
+      summary: Undo a scheduled cancellation
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+      tags:
+        - subscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelSubscriptionInputRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/CancelSubscriptionInputRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CancelSubscriptionInputRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+          description: ""
+        "404":
+          description: Subscription not found or not owned by caller.
+  /subscriptions/api/subscriptions/transactions/:
+    get:
+      operationId: subscriptions_api_subscriptions_transactions_retrieve
+      description: Partner-scoped wallet ledger movements, newest first. Use the same billing partner as subscribe/balance.
+      summary: Paginated wallet transaction history
+      parameters:
+        - in: header
+          name: X-Partner-Id
+          schema:
+            type: string
+          description: Billing partner code or numeric id (wallet scope).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: query
+          name: page
+          schema:
+            type: integer
+          description: Page number (1-based).
+        - in: query
+          name: partner
+          schema:
+            type: string
+          description: "Billing partner: integer PK or string code. Precedence over ``X-Partner-Id`` when both are sent."
+        - in: query
+          name: size
+          schema:
+            type: integer
+          description: Page size (max 10000; default matches API pagination).
+      tags:
+        - subscriptions
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+            text/html:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ""
+  /invoices/api/public/{uuid}/:
+    get:
+      operationId: invoices_api_public_retrieve
+      description: |-
+        GET /invoices/api/public/<uuid>/
+
+        Return invoice details (read-only) for the given UUID.  No authentication
+        is required so that the pay-by-link flow works for unauthenticated users
+        (e.g. email/SMS link) and for authenticated users alike.
+
+        Payment method options are inlined when the invoice is still pending so the
+        client can render the payment UI immediately.
+      summary: Public invoice detail
+      parameters:
+        - in: query
+          name: country
+          schema:
+            type: string
+          description: Optional ISO 3166-1 alpha-2 country code. Only inlines payment methods available in that country.
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: uuid
+          schema:
+            type: string
+          required: true
+      tags:
+        - invoices
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicInvoiceDetailSerializer"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PublicInvoiceDetailSerializer"
+          description: ""
+  /invoices/api/public/{uuid}/payment-methods/:
+    get:
+      operationId: invoices_api_public_payment_methods_list
+      description: |-
+        GET /invoices/api/public/<uuid>/payment-methods/
+
+        Return the list of active payment methods for the partner linked to this
+        invoice.  Falls back to public cash methods when no partner is found.
+      summary: Public invoice payment methods
+      parameters:
+        - in: query
+          name: country
+          schema:
+            type: string
+          description: Optional ISO 3166-1 alpha-2 country code. Only lists payment methods available in that country.
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: uuid
+          schema:
+            type: string
+          required: true
+      tags:
+        - invoices
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShopCheckoutPaymentMethodSerializer"
+            text/html:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShopCheckoutPaymentMethodSerializer"
+          description: ""
+  /invoices/api/public/{uuid}/pay/:
+    post:
+      operationId: invoices_api_public_pay_create
+      description: |-
+        POST /invoices/api/public/<uuid>/pay/
+
+        Initiates an online payment for a pending invoice.
+
+        Request body::
+
+            {
+                "payment_method_code": "mpesa"   // required
+            }
+
+        Response::
+
+            {
+                "payment_reference": "<token>",
+                "process_url": "/payments/process/<token>/",
+                "redirect_url": "<provider form URL if applicable>"
+            }
+
+        The client should open ``process_url`` (or ``redirect_url``) to complete the
+        payment using the same ``/payments/process/{reference}/`` endpoint used for
+        order payments, passing ``input_fields`` if required.
+      summary: Initiate public invoice payment
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: uuid
+          schema:
+            type: string
+          required: true
+      tags:
+        - invoices
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicInvoicePayRequestRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/PublicInvoicePayRequestRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/PublicInvoicePayRequestRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicInvoicePayResponse"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PublicInvoicePayResponse"
+          description: ""
+  /payments/process/{token}/:
+    post:
+      operationId: payments_process_post
+      description: |-
+        Per-payment callback: ``/payments/process/<token>/``.
+
+        Forwards to the configured provider's ``process_data`` (webhooks, redirects, etc.).
+      summary: Payment provider callback (POST)
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: token
+          schema:
+            type: string
+          required: true
+      tags:
+        - payments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+            text/html:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ""
+        "400":
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+            text/html:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ""
+        "404":
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+            text/html:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ""
+  /shop/api/checkout/payment-methods/available/:
+    get:
+      operationId: shop_checkout_payment_methods_available
+      description: |-
+        Return partner-specific `shop.payment` payment provider options for checkout.
+
+        Send ``X-Currency`` to list only methods supporting that currency;
+        each row carries its ``supported_currencies``.
+      summary: Available checkout payment methods for partner/basket
+      parameters:
+        - in: header
+          name: X-Currency
+          schema:
+            type: string
+          description: Optional ISO 4217 currency code. Only lists methods supporting that currency; each row carries its supported_currencies. Unknown/unrated codes, or codes no enabled method supports for this partner, return 400.
+        - in: query
+          name: country
+          schema:
+            type: string
+          description: Optional ISO 3166-1 alpha-2 country code. Only lists methods available in that country (methods with no countries match every country).
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/FikashopPartnerId"
+        - $ref: "#/components/parameters/FikashopCurrency"
+        - $ref: "#/components/parameters/FikashopSessionId"
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+        - {}
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedShopCheckoutPaymentMethodSerializerList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedShopCheckoutPaymentMethodSerializerList"
+          description: ""
+  /shop/api/admin/webhooks/endpoints/:
+    get:
+      operationId: shop_api_admin_webhooks_endpoints_list
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedWebhookEndpointList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedWebhookEndpointList"
+          description: ""
+    post:
+      operationId: shop_api_admin_webhooks_endpoints_create
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookEndpointRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/WebhookEndpointRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/WebhookEndpointRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+          description: ""
+  /shop/api/admin/webhooks/endpoints/{id}/:
+    get:
+      operationId: shop_api_admin_webhooks_endpoints_retrieve
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this webhook endpoint.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+          description: ""
+    patch:
+      operationId: shop_api_admin_webhooks_endpoints_partial_update
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this webhook endpoint.
+          required: true
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchedWebhookEndpointRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/PatchedWebhookEndpointRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/PatchedWebhookEndpointRequest"
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+          description: ""
+    delete:
+      operationId: shop_api_admin_webhooks_endpoints_destroy
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this webhook endpoint.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "204":
+          description: No response body
+  /shop/api/admin/webhooks/events/:
+    get:
+      operationId: shop_api_admin_webhooks_events_list
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedWebhookEventList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedWebhookEventList"
+          description: ""
+  /shop/api/admin/webhooks/events/{event_id}/replay/:
+    post:
+      operationId: shop_api_admin_webhooks_events_replay_create
+      description: A base class for all viewset
+      parameters:
+        - in: path
+          name: event_id
+          schema:
+            type: string
+          required: true
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookEventRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/WebhookEventRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/WebhookEventRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEvent"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/WebhookEvent"
+          description: ""
+  /shop/api/admin/subscription-plans/:
+    get:
+      operationId: shop_api_admin_subscription_plans_list
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminSubscriptionPlanReadList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminSubscriptionPlanReadList"
+          description: ""
+    post:
+      operationId: shop_api_admin_subscription_plans_create
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanWriteRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanWriteRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanWriteRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSubscriptionPlanWrite"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminSubscriptionPlanWrite"
+          description: ""
+  /shop/api/admin/subscription-plans/{id}/:
+    get:
+      operationId: shop_api_admin_subscription_plans_retrieve
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this subscription plan.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSubscriptionPlanRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminSubscriptionPlanRead"
+          description: ""
+    patch:
+      operationId: shop_api_admin_subscription_plans_partial_update
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this subscription plan.
+          required: true
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminSubscriptionPlanPatchRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminSubscriptionPlanPatchRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminSubscriptionPlanPatchRequest"
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSubscriptionPlanPatch"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminSubscriptionPlanPatch"
+          description: ""
+    delete:
+      operationId: shop_api_admin_subscription_plans_destroy
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this subscription plan.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "204":
+          description: No response body
+  /shop/api/admin/subscription-plans/{id}/costs/:
+    get:
+      operationId: shop_api_admin_subscription_plans_costs_list
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this subscription plan.
+          required: true
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanCostReadList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanCostReadList"
+          description: ""
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+          description: ""
+    post:
+      operationId: shop_api_admin_subscription_plans_costs_create
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this subscription plan.
+          required: true
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanReadRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanReadRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanReadRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanCostReadList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanCostReadList"
+          description: ""
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+          description: ""
+  /shop/api/admin/subscription-plans/{id}/features/:
+    get:
+      operationId: shop_api_admin_subscription_plans_features_list
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this subscription plan.
+          required: true
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanFeatureReadList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanFeatureReadList"
+          description: ""
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+          description: ""
+    post:
+      operationId: shop_api_admin_subscription_plans_features_create
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this subscription plan.
+          required: true
+        - name: page
+          required: false
+          in: query
+          description: A page number within the paginated result set.
+          schema:
+            type: integer
+        - name: size
+          required: false
+          in: query
+          description: Number of results to return per page.
+          schema:
+            type: integer
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanReadRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanReadRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AdminSubscriptionPlanReadRequest"
+        required: true
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanFeatureReadList"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPlanFeatureReadList"
+          description: ""
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+          description: ""
+  /shop/api/admin/plan-costs/{id}/:
+    get:
+      operationId: shop_api_admin_plan_costs_retrieve
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this plan cost.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+          description: ""
+    patch:
+      operationId: shop_api_admin_plan_costs_partial_update
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this plan cost.
+          required: true
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminPlanCostReadRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminPlanCostReadRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminPlanCostReadRequest"
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanCostRead"
+          description: ""
+    delete:
+      operationId: shop_api_admin_plan_costs_destroy
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: string
+            format: uuid
+          description: A UUID string identifying this plan cost.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "204":
+          description: No response body
+  /shop/api/admin/plan-features/{id}/:
+    get:
+      operationId: shop_api_admin_plan_features_retrieve
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this plan feature.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+          description: ""
+    patch:
+      operationId: shop_api_admin_plan_features_partial_update
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this plan feature.
+          required: true
+      tags:
+        - shop
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminPlanFeatureReadRequest"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminPlanFeatureReadRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/PatchedAdminPlanFeatureReadRequest"
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+            text/html:
+              schema:
+                $ref: "#/components/schemas/AdminPlanFeatureRead"
+          description: ""
+    delete:
+      operationId: shop_api_admin_plan_features_destroy
+      description: A base class for all viewset
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this plan feature.
+          required: true
+      tags:
+        - shop
+      security:
+        - oauth2Bearer: []
+        - sessionAuth: []
+      responses:
+        "204":
+          description: No response body
+components:
+  schemas:
+    AdminPlanCostRead:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        plan_id:
+          type: string
+          format: uuid
+          description: the subscription plan for these cost details
+          readOnly: true
+        plan_slug:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          nullable: true
+          description: slug to reference these cost details
+          maxLength: 128
+          pattern: ^[-a-zA-Z0-9_]+$
+        recurrence_period:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          description: how often the plan is billed (per recurrence unit)
+        recurrence_unit:
+          enum:
+            - once
+            - second
+            - minute
+            - hour
+            - day
+            - week
+            - month
+            - year
+          type: string
+          description: |-
+            * `once` - once
+            * `second` - second
+            * `minute` - minute
+            * `hour` - hour
+            * `day` - day
+            * `week` - week
+            * `month` - month
+            * `year` - year
+          x-spec-enum-id: c22908ff4407666b
+        cost:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+          nullable: true
+        currency:
+          type: string
+          readOnly: true
+          nullable: true
+      required:
+        - cost
+        - currency
+        - id
+        - plan_id
+        - plan_slug
+    AdminPlanCostWrite:
+      type: object
+      properties:
+        slug:
+          type: string
+          pattern: ^[-a-zA-Z0-9_]+$
+        recurrence_period:
+          type: integer
+          minimum: 1
+        recurrence_unit:
+          type: string
+        cost:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        currency:
+          type: string
+      required:
+        - slug
+    AdminPlanCostWriteRequest:
+      type: object
+      properties:
+        slug:
+          type: string
+          minLength: 1
+          pattern: ^[-a-zA-Z0-9_]+$
+        recurrence_period:
+          type: integer
+          minimum: 1
+        recurrence_unit:
+          type: string
+          minLength: 1
+        cost:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        currency:
+          type: string
+      required:
+        - slug
+    AdminPlanFeatureRead:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plan_id:
+          type: string
+          format: uuid
+          readOnly: true
+        feature_code:
+          type: string
+          readOnly: true
+        feature_name:
+          type: string
+          readOnly: true
+        enabled:
+          type: boolean
+          description: Whether this feature is enabled for the plan
+        quota:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          description: Maximum allowed quantity for quota features
+        rate_limit:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          description: Number of operations allowed per time window
+        overage_rate:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+          description: Cost per unit when exceeding quota
+        meta:
+          nullable: true
+          description: Any extra metadata for the feature
+      required:
+        - feature_code
+        - feature_name
+        - id
+        - plan_id
+    AdminPlanFeatureWrite:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Unique code identifying the Feature (lookup key).
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          default: ""
+        feature_type:
+          enum:
+            - boolean
+            - quota
+            - rate
+            - usage
+          type: string
+          description: |-
+            * `boolean` - BOOLEAN
+            * `quota` - QUOTA
+            * `rate` - RATE
+            * `usage` - USAGE
+          x-spec-enum-id: 0641de275c575ae6
+          default: boolean
+        pricing_model:
+          enum:
+            - flat
+            - tiered
+            - volume
+            - package
+          type: string
+          description: |-
+            * `flat` - FLAT
+            * `tiered` - TIERED
+            * `volume` - VOLUME
+            * `package` - PACKAGE
+          x-spec-enum-id: ac07c5b50a9ee76b
+          default: flat
+        unit:
+          type: string
+          default: ""
+        enabled:
+          type: boolean
+          default: true
+        quota:
+          type: integer
+          nullable: true
+        overage_rate:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        meta:
+          nullable: true
+        rate_limit:
+          type: integer
+          nullable: true
+        pricing_tiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPricingTierInput"
+      required:
+        - code
+    AdminPlanFeatureWriteRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Unique code identifying the Feature (lookup key).
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          minLength: 1
+          default: ""
+        feature_type:
+          enum:
+            - boolean
+            - quota
+            - rate
+            - usage
+          type: string
+          description: |-
+            * `boolean` - BOOLEAN
+            * `quota` - QUOTA
+            * `rate` - RATE
+            * `usage` - USAGE
+          x-spec-enum-id: 0641de275c575ae6
+          default: boolean
+        pricing_model:
+          enum:
+            - flat
+            - tiered
+            - volume
+            - package
+          type: string
+          description: |-
+            * `flat` - FLAT
+            * `tiered` - TIERED
+            * `volume` - VOLUME
+            * `package` - PACKAGE
+          x-spec-enum-id: ac07c5b50a9ee76b
+          default: flat
+        unit:
+          type: string
+          default: ""
+        enabled:
+          type: boolean
+          default: true
+        quota:
+          type: integer
+          nullable: true
+        overage_rate:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        meta:
+          nullable: true
+        rate_limit:
+          type: integer
+          nullable: true
+        pricing_tiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPricingTierInputRequest"
+      required:
+        - code
+    AdminPricingTierInput:
+      type: object
+      properties:
+        start_quantity:
+          type: integer
+        end_quantity:
+          type: integer
+          nullable: true
+        unit_price:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        flat_fee:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          default: 0
+      required:
+        - start_quantity
+        - unit_price
+    AdminPricingTierInputRequest:
+      type: object
+      properties:
+        start_quantity:
+          type: integer
+        end_quantity:
+          type: integer
+          nullable: true
+        unit_price:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        flat_fee:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          default: 0
+      required:
+        - start_quantity
+        - unit_price
+    AdminSubscriptionPlanPatch:
+      type: object
+      properties:
+        plan_name:
+          type: string
+        plan_description:
+          type: string
+        grace_period:
+          type: integer
+        is_feature_based:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 64
+        partner:
+          type: integer
+          nullable: true
+        service_area:
+          nullable: true
+        costs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanCostWrite"
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanFeatureWrite"
+        slug:
+          type: string
+          pattern: ^[-a-zA-Z0-9_]+$
+    AdminSubscriptionPlanRead:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        slug:
+          type: string
+          nullable: true
+          description: slug to reference the subscription plan
+          maxLength: 128
+          pattern: ^[-a-zA-Z0-9_]+$
+        plan_name:
+          type: string
+          description: the name of the subscription plan
+          maxLength: 128
+        plan_description:
+          type: string
+          nullable: true
+          description: a description of the subscription plan
+          maxLength: 512
+        grace_period:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: how many days after the subscription ends before the subscription expires
+        is_feature_based:
+          type: boolean
+          description: whether this plan is regular of feature based
+        partner_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        partner_code:
+          type: string
+          readOnly: true
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+            description: the tag name
+          readOnly: true
+        service_area:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - MultiPolygon
+            coordinates:
+              type: array
+              items:
+                type: array
+                items:
+                  type: array
+                  items:
+                    type: array
+                    items:
+                      type: number
+                      format: float
+                    example:
+                      - 12.9721
+                      - 77.5933
+                    minItems: 2
+                    maxItems: 3
+                  example:
+                    - - 22.4707
+                      - 70.0577
+                    - - 12.9721
+                      - 77.5933
+                  minItems: 4
+                example:
+                  - - - 0
+                      - 0
+                    - - 0
+                      - 50
+                    - - 50
+                      - 50
+                    - - 50
+                      - 0
+                    - - 0
+                      - 0
+          nullable: true
+        costs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanCostRead"
+          readOnly: true
+        features:
+          type: array
+          items:
+            type: object
+          readOnly: true
+      required:
+        - costs
+        - features
+        - id
+        - partner_code
+        - partner_id
+        - plan_name
+        - tags
+    AdminSubscriptionPlanReadRequest:
+      type: object
+      properties:
+        slug:
+          type: string
+          nullable: true
+          description: slug to reference the subscription plan
+          maxLength: 128
+          pattern: ^[-a-zA-Z0-9_]+$
+        plan_name:
+          type: string
+          minLength: 1
+          description: the name of the subscription plan
+          maxLength: 128
+        plan_description:
+          type: string
+          nullable: true
+          description: a description of the subscription plan
+          maxLength: 512
+        grace_period:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: how many days after the subscription ends before the subscription expires
+        is_feature_based:
+          type: boolean
+          description: whether this plan is regular of feature based
+        service_area:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - MultiPolygon
+            coordinates:
+              type: array
+              items:
+                type: array
+                items:
+                  type: array
+                  items:
+                    type: array
+                    items:
+                      type: number
+                      format: float
+                    example:
+                      - 12.9721
+                      - 77.5933
+                    minItems: 2
+                    maxItems: 3
+                  example:
+                    - - 22.4707
+                      - 70.0577
+                    - - 12.9721
+                      - 77.5933
+                  minItems: 4
+                example:
+                  - - - 0
+                      - 0
+                    - - 0
+                      - 50
+                    - - 50
+                      - 50
+                    - - 50
+                      - 0
+                    - - 0
+                      - 0
+          nullable: true
+      required:
+        - plan_name
+    AdminSubscriptionPlanWrite:
+      type: object
+      properties:
+        plan_name:
+          type: string
+          default: ""
+        plan_description:
+          type: string
+          default: ""
+        grace_period:
+          type: integer
+          default: 0
+        is_feature_based:
+          type: boolean
+          default: false
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 64
+        partner:
+          type: integer
+          nullable: true
+        service_area:
+          nullable: true
+        costs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanCostWrite"
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanFeatureWrite"
+        slug:
+          type: string
+          pattern: ^[-a-zA-Z0-9_]+$
+      required:
+        - slug
+    AdminSubscriptionPlanWriteRequest:
+      type: object
+      properties:
+        plan_name:
+          type: string
+          default: ""
+        plan_description:
+          type: string
+          default: ""
+        grace_period:
+          type: integer
+          default: 0
+        is_feature_based:
+          type: boolean
+          default: false
+        tags:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+        partner:
+          type: integer
+          nullable: true
+        service_area:
+          nullable: true
+        costs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanCostWriteRequest"
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanFeatureWriteRequest"
+        slug:
+          type: string
+          minLength: 1
+          pattern: ^[-a-zA-Z0-9_]+$
+      required:
+        - slug
+    BookBasic:
+      type: object
+      description: |-
+        Mixin for parsing restql query from request.
+
+        NOTE: We are using `request.GET` instead of
+        `request.query_params` because this might be
+        called before DRF request is created(i.e from dispatch).
+        This means `request.query_params` might not be available
+        when this mixin is used.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          nullable: true
+          description: Name of the book
+          maxLength: 128
+        currency:
+          type: string
+          description: Currency
+          maxLength: 5
+        icon_name:
+          type: string
+          nullable: true
+          description: Lucide icon export name, e.g. Wallet
+          maxLength: 64
+      required:
+        - id
+    CancelSubscriptionInputRequest:
+      type: object
+      properties:
+        subscription_id:
+          type: string
+          format: uuid
+          description: Primary key of the ``UserSubscription`` to cancel.
+        mode:
+          enum:
+            - at_period_end
+            - immediate
+          type: string
+          x-spec-enum-id: 3b2c15f8fa0ee0ec
+          default: at_period_end
+          description: |-
+            ``at_period_end`` (default) keeps access until the paid period ends and stops future billing. ``immediate`` revokes now (staff/abuse; may refund).
+
+            * `at_period_end` - at_period_end
+            * `immediate` - immediate
+      required:
+        - subscription_id
+    ChangePlanInputRequest:
+      type: object
+      properties:
+        subscription_id:
+          type: string
+          format: uuid
+          description: Primary key of the user's current subscription.
+        target_plan_cost_slug:
+          type: string
+          minLength: 1
+          description: Slug of PlanCost to switch to.
+          pattern: ^[-a-zA-Z0-9_]+$
+        effective_mode:
+          enum:
+            - immediate
+            - next_cycle
+          type: string
+          description: |-
+            * `immediate` - immediate
+            * `next_cycle` - next_cycle
+          x-spec-enum-id: ee01aa76b17b8da8
+          default: immediate
+      required:
+        - subscription_id
+        - target_plan_cost_slug
+    FeatureAccessResponse:
+      type: object
+      description: Response for ``GET …/features/{code}/access/``.
+      properties:
+        feature_code:
+          type: string
+        feature_name:
+          type: string
+        feature_type:
+          type: string
+        pricing_model:
+          type: string
+        unit:
+          type: string
+        enabled:
+          type: boolean
+        quota:
+          type: integer
+          nullable: true
+        rate_limit:
+          type: integer
+          nullable: true
+        overage_rate:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        pricing_tiers:
+          type: array
+          items: {}
+        allowed:
+          type: boolean
+        error:
+          type: string
+          nullable: true
+        used:
+          type: integer
+        remaining:
+          type: integer
+          nullable: true
+        subscription_id:
+          type: string
+          format: uuid
+        period_start:
+          type: string
+          format: date-time
+          nullable: true
+        period_end:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - allowed
+        - feature_code
+    FeatureBillInputRequest:
+      type: object
+      description: Input for ``POST …/features/{code}/bill/``.
+      properties:
+        quantity:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 1
+    FeatureBillResponse:
+      type: object
+      description: Response for ``POST …/features/{code}/bill/``.
+      properties:
+        feature_code:
+          type: string
+        feature_name:
+          type: string
+        feature_type:
+          type: string
+        pricing_model:
+          type: string
+        unit:
+          type: string
+        enabled:
+          type: boolean
+        quota:
+          type: integer
+          nullable: true
+        rate_limit:
+          type: integer
+          nullable: true
+        overage_rate:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        pricing_tiers:
+          type: array
+          items: {}
+        allowed:
+          type: boolean
+        error:
+          type: string
+          nullable: true
+        used:
+          type: integer
+        remaining:
+          type: integer
+          nullable: true
+        subscription_id:
+          type: string
+          format: uuid
+        period_start:
+          type: string
+          format: date-time
+          nullable: true
+        period_end:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          type: string
+        billed_quantity:
+          type: integer
+        amount_charged:
+          type: string
+        currency:
+          type: string
+        detail:
+          type: string
+      required:
+        - allowed
+        - feature_code
+    FeatureInputRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Unique code identifying the Feature (lookup key).
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          minLength: 1
+          default: ""
+        feature_type:
+          enum:
+            - boolean
+            - quota
+            - rate
+            - usage
+          type: string
+          description: |-
+            * `boolean` - BOOLEAN
+            * `quota` - QUOTA
+            * `rate` - RATE
+            * `usage` - USAGE
+          x-spec-enum-id: 0641de275c575ae6
+          default: boolean
+        pricing_model:
+          enum:
+            - flat
+            - tiered
+            - volume
+            - package
+          type: string
+          description: |-
+            * `flat` - FLAT
+            * `tiered` - TIERED
+            * `volume` - VOLUME
+            * `package` - PACKAGE
+          x-spec-enum-id: ac07c5b50a9ee76b
+          default: flat
+        unit:
+          type: string
+          default: ""
+        enabled:
+          type: boolean
+          default: true
+        quota:
+          type: integer
+          nullable: true
+        overage_rate:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        meta:
+          nullable: true
+      required:
+        - code
+    InvoiceItemDetailSerializer:
+      type: object
+      description: |-
+        Mixin for parsing restql query from request.
+
+        NOTE: We are using `request.GET` instead of
+        `request.query_params` because this might be
+        called before DRF request is created(i.e from dispatch).
+        This means `request.query_params` might not be available
+        when this mixin is used.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+        description:
+          type: string
+        quantity:
+          type: number
+          format: double
+          maximum: 10000000000
+          minimum: -10000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        unit_cost:
+          type: number
+          format: double
+          maximum: 10000000000
+          minimum: -10000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        tax_code:
+          type: integer
+          maximum: 5
+          minimum: 1
+          nullable: true
+        fields:
+          description: Optional line metadata (e.g. tax_code for fiscalization).
+      required:
+        - id
+        - name
+    PaginatedAdminPlanCostReadList:
+      type: object
+      required:
+        - count
+        - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanCostRead"
+    PaginatedAdminPlanFeatureReadList:
+      type: object
+      required:
+        - count
+        - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanFeatureRead"
+    PaginatedAdminSubscriptionPlanReadList:
+      type: object
+      required:
+        - count
+        - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminSubscriptionPlanRead"
+    PaginatedShopCheckoutPaymentMethodSerializerList:
+      type: object
+      required:
+        - count
+        - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShopCheckoutPaymentMethodSerializer"
+    PaginatedShopPartnerListList:
+      type: object
+      required:
+        - count
+        - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShopPartnerList"
+    PaginatedWebhookEndpointList:
+      type: object
+      required:
+        - count
+        - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookEndpoint"
+    PaginatedWebhookEventList:
+      type: object
+      required:
+        - count
+        - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookEvent"
+    PatchedAdminPlanCostReadRequest:
+      type: object
+      properties:
+        slug:
+          type: string
+          nullable: true
+          description: slug to reference these cost details
+          maxLength: 128
+          pattern: ^[-a-zA-Z0-9_]+$
+        recurrence_period:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          description: how often the plan is billed (per recurrence unit)
+        recurrence_unit:
+          enum:
+            - once
+            - second
+            - minute
+            - hour
+            - day
+            - week
+            - month
+            - year
+          type: string
+          description: |-
+            * `once` - once
+            * `second` - second
+            * `minute` - minute
+            * `hour` - hour
+            * `day` - day
+            * `week` - week
+            * `month` - month
+            * `year` - year
+          x-spec-enum-id: c22908ff4407666b
+    PatchedAdminPlanFeatureReadRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Whether this feature is enabled for the plan
+        quota:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          description: Maximum allowed quantity for quota features
+        rate_limit:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          description: Number of operations allowed per time window
+        overage_rate:
+          type: number
+          format: double
+          maximum: 100000000
+          minimum: -100000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+          description: Cost per unit when exceeding quota
+        meta:
+          nullable: true
+          description: Any extra metadata for the feature
+    PatchedAdminSubscriptionPlanPatchRequest:
+      type: object
+      properties:
+        plan_name:
+          type: string
+        plan_description:
+          type: string
+        grace_period:
+          type: integer
+        is_feature_based:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+        partner:
+          type: integer
+          nullable: true
+        service_area:
+          nullable: true
+        costs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanCostWriteRequest"
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPlanFeatureWriteRequest"
+        slug:
+          type: string
+          minLength: 1
+          pattern: ^[-a-zA-Z0-9_]+$
+    PatchedWebhookEndpointRequest:
+      type: object
+      properties:
+        partner:
+          type: integer
+          nullable: true
+        url:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 2048
+        secret:
+          type: string
+          writeOnly: true
+          maxLength: 255
+        enabled:
+          type: boolean
+        is_default:
+          type: boolean
+          description: When true, receives events for this partner unless overridden via related_object.fields.webhook_endpoint_id.
+        subscribed_events:
+          description: Event type strings; empty list means all supported events.
+        description:
+          type: string
+          maxLength: 255
+    PlanCostCatalog:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        slug:
+          type: string
+          nullable: true
+          description: slug to reference these cost details
+          maxLength: 128
+          pattern: ^[-a-zA-Z0-9_]+$
+        recurrence_period:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          description: how often the plan is billed (per recurrence unit)
+        recurrence_unit:
+          enum:
+            - once
+            - second
+            - minute
+            - hour
+            - day
+            - week
+            - month
+            - year
+          type: string
+          description: |-
+            * `once` - once
+            * `second` - second
+            * `minute` - minute
+            * `hour` - hour
+            * `day` - day
+            * `week` - week
+            * `month` - month
+            * `year` - year
+          x-spec-enum-id: c22908ff4407666b
+        cost:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        display_currency:
+          type: string
+          readOnly: true
+        display_cost:
+          type: number
+          format: double
+          readOnly: true
+        exchange_rate:
+          type: string
+          readOnly: true
+      required:
+        - cost
+        - currency
+        - display_cost
+        - display_currency
+        - exchange_rate
+        - id
+    PlanCostLite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        recurrence_period:
+          type: integer
+        recurrence_unit:
+          type: string
+        cost:
+          type: string
+          readOnly: true
+        currency:
+          type: string
+          nullable: true
+        plan:
+          $ref: "#/components/schemas/SubscriptionPlanLite"
+        display_currency:
+          type: string
+          readOnly: true
+        display_cost:
+          type: number
+          format: double
+          readOnly: true
+        exchange_rate:
+          type: string
+          readOnly: true
+      required:
+        - cost
+        - currency
+        - display_cost
+        - display_currency
+        - exchange_rate
+        - id
+        - plan
+        - recurrence_period
+        - recurrence_unit
+        - slug
+    PlanCostOption:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        slug:
+          type: string
+          nullable: true
+          description: slug to reference these cost details
+          maxLength: 128
+          pattern: ^[-a-zA-Z0-9_]+$
+        plan_name:
+          type: string
+        plan_description:
+          type: string
+        recurrence_period:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          description: how often the plan is billed (per recurrence unit)
+        recurrence_unit:
+          enum:
+            - once
+            - second
+            - minute
+            - hour
+            - day
+            - week
+            - month
+            - year
+          type: string
+          description: |-
+            * `once` - once
+            * `second` - second
+            * `minute` - minute
+            * `hour` - hour
+            * `day` - day
+            * `week` - week
+            * `month` - month
+            * `year` - year
+          x-spec-enum-id: c22908ff4407666b
+        cost:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        display_currency:
+          type: string
+          readOnly: true
+        display_cost:
+          type: number
+          format: double
+          readOnly: true
+        exchange_rate:
+          type: string
+          readOnly: true
+      required:
+        - cost
+        - currency
+        - display_cost
+        - display_currency
+        - exchange_rate
+        - id
+        - plan_description
+        - plan_name
+    PublicInvoiceDetailSerializer:
+      type: object
+      description: Read-only shape for the public pay-by-link invoice detail endpoint.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        uuid:
+          type: string
+          readOnly: true
+          description: Unique identifier for the invoice which can be used to access it
+        from_address:
+          type: string
+          description: From address for the invoicing business
+        to_address:
+          type: string
+          description: Billing address
+        ship_to:
+          type: string
+          description: Shipping address
+        logo:
+          type: string
+          format: uri
+          description: Logo URL for the invoicing business
+          maxLength: 200
+        number:
+          type: string
+          description: Invoice number
+          maxLength: 64
+        currency:
+          type: string
+          maxLength: 3
+        date:
+          type: string
+          format: date-time
+        payment_terms:
+          type: string
+          description: Short note + pay link, shown on PDF and APIs
+        accepted_payment_methods:
+          type: array
+          items:
+            type: string
+          nullable: true
+        external_invoice_reference:
+          type: string
+        settlement_rules_version:
+          type: string
+        settlement_rules_hash:
+          type: string
+        settlement_rules:
+          nullable: true
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+        fields: {}
+        discounts:
+          type: number
+          format: double
+          maximum: 10000000000
+          minimum: -10000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        tax:
+          type: number
+          format: double
+          maximum: 10000000000
+          minimum: -10000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        service_fee:
+          type: number
+          format: double
+          maximum: 10000000000
+          minimum: -10000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          description: Service fee for the service rendered. Applicable for credit transactions or subscription online service
+        shipping:
+          type: number
+          format: double
+          maximum: 10000000000
+          minimum: -10000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        amount_paid:
+          type: number
+          format: double
+          maximum: 10000000000
+          minimum: -10000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        status:
+          enum:
+            - pending
+            - paid
+            - overdue
+            - cancelled
+            - partially_paid
+            - unpaid
+          type: string
+          description: |-
+            * `pending` - Pending
+            * `paid` - Paid
+            * `overdue` - Overdue
+            * `cancelled` - Cancelled
+            * `partially_paid` - Partially Paid
+            * `unpaid` - Unpaid
+          x-spec-enum-id: 3a03b2c0a5769c3b
+        notes:
+          type: string
+        terms:
+          type: string
+        template_fields: {}
+        locale:
+          type: string
+          maxLength: 16
+        created_by:
+          type: integer
+          nullable: true
+          description: User who created this invoice record (attribution). Not the payer/wallet owner.
+        payer_wallet:
+          type: string
+          nullable: true
+          description: Hordak wallet account id (``hordak.Account`` pk or UUID). Use a JSON string (e.g. `"8842"` or `"c0ccdf64-…"`) in requests; API responses serialize this field as a string.
+        payee_wallet:
+          type: string
+          nullable: true
+          description: Hordak wallet account id (``hordak.Account`` pk or UUID). Use a JSON string (e.g. `"8842"` or `"c0ccdf64-…"`) in requests; API responses serialize this field as a string.
+        payer:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        payee:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        subject:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        book:
+          allOf:
+            - $ref: "#/components/schemas/BookBasic"
+          readOnly: true
+        created:
+          type: string
+          format: date-time
+          readOnly: true
+        last_updated:
+          type: string
+          format: date-time
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvoiceItemDetailSerializer"
+        subtotal:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+        discounts_value:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+        tax_value:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+        shipping_value:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+        total:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+        balance:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+        display_currency:
+          type: string
+          readOnly: true
+        display_subtotal:
+          type: number
+          format: double
+          nullable: true
+          readOnly: true
+        display_total:
+          type: number
+          format: double
+          nullable: true
+          readOnly: true
+        display_balance:
+          type: number
+          format: double
+          nullable: true
+          readOnly: true
+        exchange_rate:
+          type: string
+          readOnly: true
+        fiscal:
+          type: string
+          readOnly: true
+        can_edit:
+          type: boolean
+          readOnly: true
+        can_manually_mark_paid:
+          type: boolean
+          readOnly: true
+        supports_online_payment:
+          type: boolean
+          readOnly: true
+        payment_methods:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        public_pay_blocked:
+          type: boolean
+          readOnly: true
+        public_pay_blocked_reason:
+          type: string
+          readOnly: true
+      required:
+        - balance
+        - book
+        - can_edit
+        - can_manually_mark_paid
+        - created
+        - discounts_value
+        - display_balance
+        - display_currency
+        - display_subtotal
+        - display_total
+        - exchange_rate
+        - fiscal
+        - from_address
+        - id
+        - items
+        - last_updated
+        - payee
+        - payer
+        - payment_methods
+        - public_pay_blocked
+        - public_pay_blocked_reason
+        - shipping_value
+        - subject
+        - subtotal
+        - supports_online_payment
+        - tax_value
+        - total
+        - uuid
+    PublicInvoicePayRequestRequest:
+      type: object
+      properties:
+        payment_method_code:
+          type: string
+          minLength: 1
+          description: Payment source type code (e.g. mpesa, card).
+      required:
+        - payment_method_code
+    PublicInvoicePayResponse:
+      type: object
+      properties:
+        payment_reference:
+          type: string
+          description: Gateway payment token.
+        process_url:
+          type: string
+          description: Path to the payment process endpoint (appends to API host).
+        payment_method_code:
+          type: string
+        invoice_uuid:
+          type: string
+        amount:
+          type: string
+        currency:
+          type: string
+      required:
+        - amount
+        - currency
+        - invoice_uuid
+        - payment_method_code
+        - payment_reference
+        - process_url
+    ShopCheckoutConfigFieldSerializer:
+      type: object
+      description: |-
+        Public (checkout) representation of a config field.
+
+        We intentionally do NOT expose the current configured value, since this
+        data contains provider secrets (eg API keys).
+      properties:
+        code:
+          type: string
+          maxLength: 64
+        label:
+          type: string
+          maxLength: 255
+        type:
+          enum:
+            - string
+            - schema
+            - secret
+            - decimal
+            - phone_number
+            - integer
+            - float
+            - date
+            - time
+            - datetime
+            - boolean
+          type: string
+          description: |-
+            * `string` - String
+            * `schema` - Schema
+            * `secret` - Secret
+            * `decimal` - Decimal
+            * `phone_number` - Phone Number
+            * `integer` - Integer
+            * `float` - Float
+            * `date` - Date
+            * `time` - Time
+            * `datetime` - Datetime
+            * `boolean` - Boolean
+          x-spec-enum-id: 6951b4d03704a134
+        is_required:
+          type: boolean
+        help_text:
+          type: string
+          nullable: true
+        default_value:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        schema:
+          nullable: true
+          description: "The schema for the config field. Useful for validation and only needed if type is schema. e.g. { 'type': 'string', 'minlength': 1, 'max_length': 255 }"
+      required:
+        - default_value
+        - label
+        - type
+    ShopCheckoutPaymentMethodSerializer:
+      type: object
+      description: Public representation of a payment method option a checkout client can select.
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        method_type:
+          type: string
+        description:
+          type: string
+        image_url:
+          type: string
+          format: uri
+          nullable: true
+        input_fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShopCheckoutConfigFieldSerializer"
+        countries:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        supported_currencies:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
+        - code
+        - countries
+        - description
+        - input_fields
+        - method_type
+        - name
+        - supported_currencies
+    ShopPartnerList:
+      type: object
+      description: Slim partner payload for marketplace browse cards.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        url:
+          type: string
+          format: uri
+          readOnly: true
+        code:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          maxLength: 128
+        description:
+          type: string
+          nullable: true
+          maxLength: 1024
+        logo:
+          type: string
+          format: uri
+          description: The logo of the business
+        cover_photo:
+          type: string
+          format: uri
+          description: The background cover photo of the business
+        business_type:
+          type: string
+          readOnly: true
+          nullable: true
+        storefront:
+          allOf:
+            - $ref: "#/components/schemas/StorefrontSettings"
+          readOnly: true
+        is_active:
+          type: boolean
+        allow_store_pickup:
+          type: boolean
+          title: Has Store Pickup
+          description: If True, self pickup shipping option is added
+        allow_shipping:
+          type: boolean
+          description: If True, delivery options will be presented
+        allow_dine_in:
+          type: boolean
+        allow_flexible_delivery:
+          type: boolean
+          description: If True, the business will contact the customer to discuss the delivery price
+        is_open:
+          type: boolean
+          readOnly: true
+        primary_address:
+          allOf:
+            - $ref: "#/components/schemas/ShopPartnerListAddress"
+          readOnly: true
+        primary_category_name:
+          type: string
+          readOnly: true
+      required:
+        - business_type
+        - code
+        - id
+        - is_open
+        - primary_address
+        - primary_category_name
+        - storefront
+        - url
+    ShopPartnerListAddress:
+      type: object
+      properties:
+        formatted_address:
+          type: string
+          readOnly: true
+        location:
+          readOnly: true
+      required:
+        - formatted_address
+        - location
+    StorefrontSettings:
+      type: object
+      properties:
+        mode:
+          enum:
+            - food_ordering
+            - grocery
+            - retail_shop
+            - booking_first
+            - beauty_booking
+            - job_request
+          type: string
+          description: |-
+            * `food_ordering` - Food ordering
+            * `grocery` - Grocery
+            * `retail_shop` - Retail shop
+            * `booking_first` - Booking first
+            * `beauty_booking` - Beauty booking
+            * `job_request` - Job request
+          x-spec-enum-id: 7ad710316cc4f15d
+        primary_cta:
+          enum:
+            - order
+            - shop
+            - book
+            - request_quote
+          type: string
+          description: |-
+            * `order` - Order
+            * `shop` - Shop
+            * `book` - Book
+            * `request_quote` - Request quote
+          x-spec-enum-id: 05be5648e67fbc44
+        catalog_layout:
+          enum:
+            - menu_list
+            - product_grid
+            - aisle_grid
+            - services_list
+          type: string
+          description: |-
+            * `menu_list` - Menu list
+            * `product_grid` - Product grid
+            * `aisle_grid` - Aisle grid
+            * `services_list` - Services list
+          x-spec-enum-id: 1c8f46d8f8bf1963
+        copy_pack:
+          type: string
+          description: Key for client copy dictionaries (usually matches mode).
+          maxLength: 64
+        commerce_enabled:
+          type: boolean
+        catalog_search_enabled:
+          type: boolean
+          description: When enabled, the customer storefront shows the catalog search field. Disable to hide search without leaving a stale active filter.
+        booking_enabled:
+          type: boolean
+        printable_menu_enabled:
+          type: boolean
+        modifiers_mode:
+          enum:
+            - full
+            - limited
+            - off
+          type: string
+          description: |-
+            * `full` - Full
+            * `limited` - Limited
+            * `off` - Off
+          x-spec-enum-id: 188d5b5ad404afee
+        quantity_stepper_enabled:
+          type: boolean
+        staff_picker_enabled:
+          type: boolean
+        job_site_address_required:
+          type: boolean
+        quote_flow_enabled:
+          type: boolean
+        hide_prices:
+          type: boolean
+          description: When enabled, the customer storefront hides product and service prices. Useful for request-a-quote businesses.
+        mission:
+          type: string
+          description: "Storefront about: mission statement shown to customers."
+        vision:
+          type: string
+          description: "Storefront about: vision statement shown to customers."
+        is_maintenance_mode:
+          type: boolean
+          title: Maintenance mode
+          description: When enabled, the customer storefront shows a branded holding page instead of catalog, booking, or menu.
+        theme_seed:
+          type: string
+          description: "Hex brand color for MD3 theming (e.g. #98CB3E). Leave empty to use the platform default."
+          maxLength: 7
+        allow_anonymous_checkout:
+          type: boolean
+          description: If True, the customer can checkout as a guest
+        allow_empty_guest_email:
+          type: boolean
+          description: If True, the customer can checkout as a guest without providing an email
+        anonymous_guest_email_placeholder:
+          type: string
+          description: The placeholder email for anonymous guests
+          maxLength: 255
+    SubscribeToPlanInputRequest:
+      type: object
+      properties:
+        plan_cost_slug:
+          type: string
+          minLength: 1
+          description: Unique slug identifying the PlanCost to subscribe to. Use ``costs[].slug`` from ``GET …/plans/``.
+          pattern: ^[-a-zA-Z0-9_]+$
+        plan:
+          allOf:
+            - $ref: "#/components/schemas/SubscriptionPlanInputRequest"
+          description: Required when plan_cost_slug does not yet exist.
+        recurrence_period:
+          type: integer
+          minimum: 1
+          default: 1
+        recurrence_unit:
+          enum:
+            - once
+            - second
+            - minute
+            - hour
+            - day
+            - week
+            - month
+            - year
+          type: string
+          description: |-
+            * `once` - once
+            * `second` - second
+            * `minute` - minute
+            * `hour` - hour
+            * `day` - day
+            * `week` - week
+            * `month` - month
+            * `year` - year
+          x-spec-enum-id: c22908ff4407666b
+          default: month
+        cost:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          nullable: true
+        currency:
+          type: string
+          description: ISO currency code; only used when plan_cost_slug is new.
+          maxLength: 3
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeatureInputRequest"
+          description: Optional features to attach to the plan.
+        client_reference:
+          type: string
+          default: ""
+          description: Optional integrator correlation id (stored on subscription meta).
+          maxLength: 255
+        subscribed_partner:
+          nullable: true
+          description: "Subscribed partner: integer PK or string code. Billing partner remains request ?partner= / X-Partner-Id."
+          oneOf:
+            - type: integer
+              minimum: 1
+              description: Partner primary key
+              example: 42
+            - type: string
+              description: Partner code / slug
+              example: shop-a
+        metadata:
+          description: Optional JSON object stored on subscription meta.
+      required:
+        - plan_cost_slug
+    SubscriptionBalanceResponse:
+      type: object
+      properties:
+        wallet_id:
+          type: string
+          format: uuid
+        balance:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          description: Balance in the default currency (``settings.DEFAULT_CURRENCY``). Use ``balances`` for the per-currency breakdown.
+        currency:
+          type: string
+          description: Currency of the scalar ``balance``.
+        balances:
+          type: array
+          items:
+            $ref: "#/components/schemas/WalletBalanceEntry"
+          description: Wallet balance per currency, default currency first then alphabetical. A wallet is one ledger account per (user, partner) holding every currency it has been posted in.
+        payment_methods:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+        - balance
+        - balances
+        - currency
+        - payment_methods
+        - wallet_id
+    SubscriptionListResponse:
+      type: object
+      properties:
+        balance:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          description: Wallet balance in the default currency. Use ``balances`` for the per-currency breakdown.
+        currency:
+          type: string
+          description: Currency of the scalar ``balance``.
+        balances:
+          type: array
+          items:
+            $ref: "#/components/schemas/WalletBalanceEntry"
+          description: Wallet balance per currency, default currency first then alphabetical.
+        page:
+          type: integer
+        is_paginated:
+          type: boolean
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        count:
+          type: integer
+        total_pages:
+          type: integer
+        subscriptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserSubscriptionDetailSerializer"
+      required:
+        - balance
+        - balances
+        - count
+        - currency
+        - is_paginated
+        - page
+        - subscriptions
+        - total_pages
+    SubscriptionPlanCatalog:
+      type: object
+      description: Read-only ``partner_id`` / ``partner_code`` from a ``Partner`` FK (plan owner).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        slug:
+          type: string
+          nullable: true
+          description: slug to reference the subscription plan
+          maxLength: 128
+          pattern: ^[-a-zA-Z0-9_]+$
+        plan_name:
+          type: string
+          description: the name of the subscription plan
+          maxLength: 128
+        plan_description:
+          type: string
+          nullable: true
+          description: a description of the subscription plan
+          maxLength: 512
+        grace_period:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: how many days after the subscription ends before the subscription expires
+        partner_id:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Plan owner partner primary key.
+        partner_code:
+          type: string
+          readOnly: true
+          nullable: true
+          description: Plan owner partner code/slug.
+        subscribed_plan_cost_id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: "``PlanCost`` id of the caller's active subscription on this plan, or null when not subscribed. Only populated when ``?includes=subscribed_plan_cost_id``."
+        tags:
+          type: array
+          items:
+            type: string
+            description: the tag name
+          readOnly: true
+        service_area:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - MultiPolygon
+            coordinates:
+              type: array
+              items:
+                type: array
+                items:
+                  type: array
+                  items:
+                    type: array
+                    items:
+                      type: number
+                      format: float
+                    example:
+                      - 12.9721
+                      - 77.5933
+                    minItems: 2
+                    maxItems: 3
+                  example:
+                    - - 22.4707
+                      - 70.0577
+                    - - 12.9721
+                      - 77.5933
+                  minItems: 4
+                example:
+                  - - - 0
+                      - 0
+                    - - 0
+                      - 50
+                    - - 50
+                      - 50
+                    - - 50
+                      - 0
+                    - - 0
+                      - 0
+          nullable: true
+        costs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanCostCatalog"
+          readOnly: true
+        features:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+      required:
+        - costs
+        - features
+        - id
+        - partner_code
+        - partner_id
+        - plan_name
+        - subscribed_plan_cost_id
+        - tags
+    SubscriptionPlanInputRequest:
+      type: object
+      properties:
+        slug:
+          type: string
+          minLength: 1
+          pattern: ^[-a-zA-Z0-9_]+$
+        plan_name:
+          type: string
+          minLength: 1
+          default: ""
+        plan_description:
+          type: string
+          default: ""
+        grace_period:
+          type: integer
+          default: 0
+        is_feature_based:
+          type: boolean
+          default: false
+      required:
+        - slug
+    SubscriptionPlanLite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        plan_name:
+          type: string
+        plan_description:
+          type: string
+        grace_period:
+          type: integer
+      required:
+        - grace_period
+        - id
+        - plan_description
+        - plan_name
+        - slug
+    UserBalanceResponse:
+      type: object
+      description: Partner-scoped wallet balance for a specific user.
+      properties:
+        user_id:
+          type: integer
+        partner_id:
+          type: integer
+        partner_code:
+          type: string
+        currency:
+          type: string
+          description: Currency of the scalar ``balance`` (``settings.DEFAULT_CURRENCY``).
+        balance:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        balances:
+          type: array
+          items:
+            $ref: "#/components/schemas/WalletBalanceEntry"
+          description: Balance per currency, default currency first then alphabetical. Amounts are signed and may be negative.
+      required:
+        - balance
+        - balances
+        - currency
+        - partner_code
+        - partner_id
+        - user_id
+    UserSubscriptionDetailSerializer:
+      type: object
+      description: Read-only subscribed partner fields from ``UserSubscription.subscribed_partner`` FK.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        subscribed_partner_id:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Subscribed partner primary key (``UserSubscription.subscribed_partner`` FK). Distinct from ``meta.partner_id`` which is the billing partner.
+        subscribed_partner_code:
+          type: string
+          readOnly: true
+          nullable: true
+          description: Subscribed partner code/slug (denormalized from FK).
+        subscription:
+          $ref: "#/components/schemas/PlanCostLite"
+        pending_plan_cost_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+          description: Scheduled PlanCost id for a next_cycle plan change, if any.
+        pending_plan_cost_slug:
+          type: string
+          readOnly: true
+          description: Scheduled PlanCost slug for a next_cycle plan change, if any.
+        date_billing_start:
+          type: string
+          format: date-time
+          nullable: true
+          title: Billing start date
+          description: the date to start billing this subscription
+        date_billing_end:
+          type: string
+          format: date-time
+          nullable: true
+          title: Billing start end
+          description: the date to finish billing this subscription
+        date_billing_last:
+          type: string
+          format: date-time
+          nullable: true
+          title: Last billing date
+          description: the last date this plan was billed
+        date_billing_next:
+          type: string
+          format: date-time
+          nullable: true
+          title: Next start date
+          description: the next date billing is due
+        active:
+          type: boolean
+          description: whether this subscription is active or not
+        cancelled:
+          type: boolean
+          description: whether this subscription is cancelled or not
+        cancel_at_period_end:
+          type: boolean
+          readOnly: true
+        canceled_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        cancel_reason:
+          type: string
+          readOnly: true
+        locked_cost:
+          type: number
+          format: double
+          readOnly: true
+          description: Per-subscription locked price amount (order-time quote snapshot). Stays fixed even if the catalog PlanCost changes.
+        locked_currency:
+          type: string
+          readOnly: true
+          description: Currency of the locked price.
+        price_locked:
+          type: boolean
+          readOnly: true
+          description: True when a per-subscription price lock is present.
+        effective_period_end:
+          type: string
+          format: date-time
+          readOnly: true
+          description: "End of the paid period granting access: ``date_billing_end`` or ``date_billing_next``."
+        billing_retry_exhausted:
+          type: boolean
+          description: When true, automatic billing (new/due celery tasks) skips this subscription until payment succeeds or it is reset manually.
+        payment_failure_notify_count:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: How many payment-failure SMS/email notifications were sent for the current dunning cycle.
+        meta:
+          readOnly: true
+          description: "Billing provenance (read-only): ``partner_id`` / ``partner_code`` (billing partner — wallet scope for renewals), ``source``, ``plan_cost_slug``, ``client_reference``, ``metadata``, ``created_at``. Not the subscribed partner — see top-level ``subscribed_partner_id`` / ``subscribed_partner_code``."
+        unpaid_invoices:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        feature_usage:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        recovery:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+          description: "Read-only hint when inactive: ``recommended_action`` is ``none``, ``wallet_topup``, or ``pay_dunning_invoice``."
+        links:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+          description: Absolute URLs to related invoice and wallet endpoints.
+      required:
+        - cancel_at_period_end
+        - cancel_reason
+        - canceled_at
+        - effective_period_end
+        - feature_usage
+        - id
+        - links
+        - locked_cost
+        - locked_currency
+        - meta
+        - pending_plan_cost_id
+        - pending_plan_cost_slug
+        - price_locked
+        - recovery
+        - subscribed_partner_code
+        - subscribed_partner_id
+        - subscription
+        - unpaid_invoices
+    WalletBalanceEntry:
+      type: object
+      description: One currency's amount on a wallet account.
+      properties:
+        currency:
+          type: string
+          description: ISO 4217 currency code, e.g. ``TZS``.
+        amount:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        display_currency:
+          type: string
+          description: "Mirrors ``currency``: wallets never convert between currencies."
+        display_amount:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        exchange_rate:
+          type: string
+      required:
+        - amount
+        - currency
+    WalletDepositInputRequest:
+      type: object
+      properties:
+        total:
+          type: number
+          format: double
+          maximum: 1000000000000000
+          minimum: -1000000000000000
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+        variant:
+          type: string
+          minLength: 1
+          description: Payment source_type code (e.g. mpesa).
+        currency:
+          type: string
+        description:
+          type: string
+        input_fields:
+          type: object
+          additionalProperties: {}
+      required:
+        - total
+        - variant
+    WebhookDeliveryAttempt:
+      type: object
+      properties:
+        uuid:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          enum:
+            - pending
+            - succeeded
+            - failed
+          type: string
+          description: |-
+            * `pending` - Pending
+            * `succeeded` - Succeeded
+            * `failed` - Failed
+          x-spec-enum-id: 469489865b979fb7
+        attempt_number:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        endpoint_url:
+          type: string
+          readOnly: true
+        response_status_code:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+        response_body:
+          type: string
+        error_message:
+          type: string
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+        - created_at
+        - endpoint_url
+        - uuid
+    WebhookEndpoint:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        uuid:
+          type: string
+          format: uuid
+          readOnly: true
+        partner:
+          type: integer
+          nullable: true
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+        enabled:
+          type: boolean
+        is_default:
+          type: boolean
+          description: When true, receives events for this partner unless overridden via related_object.fields.webhook_endpoint_id.
+        subscribed_events:
+          description: Event type strings; empty list means all supported events.
+        description:
+          type: string
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+        - created_at
+        - id
+        - updated_at
+        - url
+        - uuid
+    WebhookEndpointRequest:
+      type: object
+      properties:
+        partner:
+          type: integer
+          nullable: true
+        url:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 2048
+        secret:
+          type: string
+          writeOnly: true
+          maxLength: 255
+        enabled:
+          type: boolean
+        is_default:
+          type: boolean
+          description: When true, receives events for this partner unless overridden via related_object.fields.webhook_endpoint_id.
+        subscribed_events:
+          description: Event type strings; empty list means all supported events.
+        description:
+          type: string
+          maxLength: 255
+      required:
+        - url
+    WebhookEvent:
+      type: object
+      properties:
+        event_id:
+          type: string
+          maxLength: 64
+        idempotency_key:
+          type: string
+          maxLength: 255
+        event_type:
+          type: string
+          maxLength: 64
+        api_version:
+          type: string
+          maxLength: 32
+        payload: {}
+        partner:
+          type: integer
+          nullable: true
+        related_object_type:
+          type: string
+          nullable: true
+          readOnly: true
+        related_object_id:
+          type: string
+          nullable: true
+          description: Primary key of the related object as a string.
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        deliveries:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookDeliveryAttempt"
+          readOnly: true
+      required:
+        - api_version
+        - created_at
+        - deliveries
+        - event_id
+        - event_type
+        - idempotency_key
+        - payload
+        - related_object_type
+    WebhookEventRequest:
+      type: object
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 255
+        event_type:
+          type: string
+          minLength: 1
+          maxLength: 64
+        api_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+        payload: {}
+        partner:
+          type: integer
+          nullable: true
+        related_object_id:
+          type: string
+          nullable: true
+          description: Primary key of the related object as a string.
+          maxLength: 255
+      required:
+        - api_version
+        - event_id
+        - event_type
+        - idempotency_key
+        - payload
+  securitySchemes:
+    oauth2Bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: OAuth2
+      description: Include a valid OAuth 2.0 access token in the `Authorization` header. Obtain the token from the authorization server used with your integration; this API will reject expired or invalid tokens.
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+      description: Session cookie set by the API host after browser login (`sessionid`). Intended for interactive or same-site web apps, not for most native or third-party server integrations.
+  parameters:
+    FikashopCurrency:
+      name: X-Currency
+      in: header
+      required: false
+      description: Optional ISO 4217 display currency. The API returns `display_*` fields when conversion is available; base currency fields remain the chargeable amounts. Unsupported or unrated currency codes may return 400.
+      schema:
+        type: string
+        example: USD
+    FikashopPartnerId:
+      name: X-Partner-Id
+      in: header
+      required: false
+      description: Partner numeric ID or partner code. Send on partner-scoped storefront requests; it takes precedence over a partner stored in the shop session.
+      schema:
+        type: string
+    FikashopSessionId:
+      name: Session-Id
+      in: header
+      required: false
+      description: Persistent shop-cart session, formatted `SID:ANON:<api-hostname>:<uuid>` or `SID:AUTH:<api-hostname>:<uuid>`. Keep the same UUID when a shopper signs in. Required for cart, checkout, and start-session flows; it does not authenticate a user.
+      schema:
+        type: string
+tags:
+  - name: invoices
+    description: Invoices and customer-facing pay links — **`/invoices/api/`**.
+  - name: subscriptions
+    description: |-
+      Partner-scoped **wallets**, **plan catalog**, **subscribe**, feature metering, and renewals — base path **`/subscriptions/api/subscriptions/`**.
+
+      **Billing partner** (request ``?partner=`` or header ``X-Partner-Id``): wallet debits/credits and ``meta.partner_id`` on renewals.
+
+      **Subscribed partner** (subscribe body ``subscribed_partner`` as int or code): ``UserSubscription.subscribed_partner`` FK returned as ``subscribed_partner_id`` / ``subscribed_partner_code``; filter feature access/bill with ``?subscribed_partner=``.
+
+      Integrator guide: ``fikashop-payments-skills/contracts/SUBSCRIPTIONS.md``.
+  - name: shop
+    description: Storefront commerce and partner administration — **`/shop/api/`**. For a third-party storefront, use the public partner/catalog routes and the session-scoped basket/checkout routes; `/shop/api/admin/` is for authorized partner staff and is not part of the customer storefront flow. A partner scope header and persistent `Session-Id` are used by storefront calls.
+  - name: payments
+    description: Payment processing — **`/payments/`**. A storefront calls `POST /payments/process/{token}/` after checkout to begin or continue payment. Provider webhooks use `POST /payments/webhook/{variant}/` and are server-to-server.

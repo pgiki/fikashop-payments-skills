@@ -10,7 +10,7 @@ See also [STRIPE-MIGRATION.md](STRIPE-MIGRATION.md) for concept mapping from Str
 
 | Context | Token | Storage |
 |---------|-------|---------|
-| **Server** (webhook registration, admin APIs) | `FIKASHOP_ADMIN_ACCESS_TOKEN` from fikashop dashboard **Settings → API keys** | Server env / secrets manager only |
+| **Server** (webhook registration, admin APIs) | `FIKASHOP_ADMIN_ACCESS_TOKEN` (staff user's token, dashboard **Settings → API keys**) | Server env / secrets manager only |
 | **Client** (React, React Native, web checkout) | End-user OIDC `access_token` from `https://oidc.fikachu.com` | Secure session storage — **never** admin token |
 
 Subscription routes are **user-scoped**. The admin token configures webhooks and **subscription catalog** (`/shop/api/admin/subscription-plans/`); it does not substitute for customer login on subscribe or feature routes.
@@ -21,7 +21,7 @@ Subscription routes are **user-scoped**. The admin token configures webhooks and
 
 Wallet-first subscribe is synchronous when the wallet is funded; otherwise:
 
-1. `POST …/subscriptions/` → `active: false`, optional `unpaid_invoices[]`, `recovery.recommended_action`
+1. `POST …/subscriptions/` → `402` with `active: false`, optional `unpaid_invoices[]`, `recovery.recommended_action`
 2. Celery `PlanManager` retries billing about **every minute**
 3. Integrators recover via **webhook-first** (`subscription.past_due`, `wallet.deposit_succeeded`, `subscription.updated`) or poll helpers (`pollSubscriptionActive`)
 
@@ -37,7 +37,7 @@ Send `Idempotency-Key` (or `X-Idempotency-Key`) on:
 - `POST …/wallet-deposit/`
 - `POST …/features/{code}/bill/`
 
-Same key + same user + partner + route returns the cached response for **24 hours**. Use a UUID per user action (subscribe tap, deposit confirm, bill click).
+Same key + same user + partner + route returns the cached response for **24 hours** — but only **2xx** responses are cached. Failures (`402`/`400`/…) release the key and a retry re-executes; a concurrent same-key request receives **`425`** after a short wait. Use a UUID per user action (subscribe tap, deposit confirm, bill click), and never reuse a bill key with a different `quantity` (feature bill keeps an additional per-subscription cache keyed by your key). `change-plan/` does **not** honour the header.
 
 ---
 
@@ -84,7 +84,7 @@ Fixture: [fixtures/subscribe-response-inactive-dunning.json](fixtures/subscribe-
 
 ## Sandbox / livemode
 
-Webhook envelopes include `livemode: true|false`. Test PSP credentials and dev API hosts emit `livemode: false`. Treat test webhooks as non-settlement events in your ledger.
+Webhook envelopes include `livemode: true|false` (`false` only when the API runs in debug mode). Treat test webhooks as non-settlement events in your ledger.
 
 ---
 

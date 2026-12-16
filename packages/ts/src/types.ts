@@ -16,9 +16,12 @@ export type PaymentMethod = {
   name: string;
   method_type?: string;
   description?: string;
+  image_url?: string | null;
   input_fields?: PaymentInputField[];
   /** ISO 3166-1 alpha-2 codes; empty/absent means available worldwide */
   countries?: string[];
+  /** Provider/balance extras, e.g. synthetic wallet `meta.balance`, `meta.wallet_id` */
+  meta?: Record<string, unknown>;
 };
 
 /** One currency's amount on a wallet account. */
@@ -71,15 +74,20 @@ export type InvoiceListCardItem = {
 };
 
 export type PublicInvoice = {
+  id?: number;
   uuid: string;
   number?: string;
+  external_invoice_reference?: string;
   currency?: string;
+  total?: number | string;
+  amount_paid?: number | string;
   balance?: number | string;
   status?: string;
   payment_methods?: PaymentMethod[];
   public_pay_blocked?: boolean;
   public_pay_blocked_reason?: string | null;
   from_address?: string;
+  items?: Array<Record<string, unknown>>;
 };
 
 export type WalletDepositResponse = {

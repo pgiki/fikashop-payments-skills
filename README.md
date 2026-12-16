@@ -2,7 +2,7 @@
 
 Integrate **fikashop-api** for **payments** (wallet top-up, invoice pay), **subscriptions** (plans, subscribe, features, dunning recovery, change/cancel), and **host webhooks** (async confirmation).
 
-Auth is via **[oidc.fikachu.com](https://oidc.fikachu.com)** — reuse the same access token if your app already uses that IdP. List businesses with `GET /shop/api/admin/partners/` to obtain `X-Partner-Id` (`code` or `id`).
+Auth is via **[oidc.fikachu.com](https://oidc.fikachu.com)** — reuse the same access token if your app already uses that IdP. `X-Partner-Id` (`code` or `id`) selects the billing partner; list businesses with `GET /shop/api/admin/partners/` (staff token) to obtain one. Partner context is optional on most routes (absent = global wallet/platform catalog) but required for `user-balance/`.
 
 | Path                                                           | What                                                 |
 | -------------------------------------------------------------- | ---------------------------------------------------- |
@@ -11,6 +11,9 @@ Auth is via **[oidc.fikachu.com](https://oidc.fikachu.com)** — reuse the same 
 | [contracts/PRODUCTION.md](contracts/PRODUCTION.md)             | Production ops — idempotency, webhooks, tokens       |
 | [contracts/STRIPE-MIGRATION.md](contracts/STRIPE-MIGRATION.md) | Stripe concept mapping                               |
 | [contracts/REFERENCE.md](contracts/REFERENCE.md)               | Payments + webhooks contract                         |
+| [contracts/ENDPOINTS.md](contracts/ENDPOINTS.md)               | Endpoint quick reference                             |
+| [contracts/GLOSSARY.md](contracts/GLOSSARY.md)                 | API terms in plain language                          |
+| [contracts/openapi-payments.yaml](contracts/openapi-payments.yaml) | Pinned OpenAPI subset checked against the endpoint allowlist |
 | [packages/ts](packages/ts)                                     | Client SDK                                           |
 | [packages/python](packages/python)                             | Webhook verify + handlers                            |
 | [PUBLISHING.md](PUBLISHING.md)                                 | npm/PyPI publish + delegation notes                  |
@@ -33,21 +36,18 @@ Auth is via **[oidc.fikachu.com](https://oidc.fikachu.com)** — reuse the same 
 
 ## Install as a Cursor skill
 
-In the fikashop monorepo, this directory is already at `fikashop/fikashop-payments-skills`. Symlink it for Cursor:
+Clone the repository URL you were given, then link it:
 
 ```bash
-# Global (recommended)
-ln -sf "$(pwd)/fikashop-payments-skills" ~/.cursor/skills/fikashop-payments-skills
-
-# Monorepo workspace (optional — same target)
-ln -sf "$(pwd)/fikashop-payments-skills" .cursor/skills/fikashop-payments-skills
+git clone <payments-skills-repo-url> fikashop-payments-skills
+cd fikashop-payments-skills
+ln -sf "$(pwd)" ~/.cursor/skills/fikashop-payments-skills
 ```
 
-Or clone standalone:
+Or link it into any project that should use it:
 
 ```bash
-git clone https://github.com/pgiki/fikashop-payments-skills.git
-ln -s "$(pwd)/fikashop-payments-skills" ~/.cursor/skills/fikashop-payments-skills
+ln -sf /path/to/fikashop-payments-skills .cursor/skills/fikashop-payments-skills
 ```
 
 ## Quick start
@@ -97,7 +97,7 @@ if (access.data?.allowed) {
 const wallet = await getSubscriptionBalance(client);
 const perCurrency = wallet.data?.balances ?? [];
 
-// Another user's partner-scoped balance — pass exactly one identifier.
+// Another user's partner-scoped balance — pass at least one identifier.
 // Partner context is required, so configurePartner above must run first.
 const other = await getUserBalance(client, { phone: "0712345678" });
 const byEmail = await getUserBalance(client, { email: "customer@example.com" });
@@ -130,11 +130,9 @@ result = process_unified_webhook(
 
 Examples: [docs/examples](docs/examples/) — [checkout-invoice.ts](docs/examples/checkout-invoice.ts), [subscribe-and-topup.ts](docs/examples/subscribe-and-topup.ts), [feature-gating-and-bill.ts](docs/examples/feature-gating-and-bill.ts), [dunning-recovery.ts](docs/examples/dunning-recovery.ts), [webhook-host-handler.ts](docs/examples/webhook-host-handler.ts).
 
-## Local dev
+## Hosts and tools
 
-- fikashop-api: `http://127.0.0.1:8076`
-- Host profile: `X-Partner-Id` + `billing_partner_base_url`
-- Webhooks: expose host via ngrok for async tests
+This pack intentionally contains **no demo credentials, demo partner, or local-dev host**. Use the API host and partner identifier supplied for your integration; the reference host (`https://api.fikashop.app`) is the default in examples. Live OpenAPI: Swagger UI at `{API_BASE}/docs/`, machine-readable spec at `{API_BASE}/docs/schema/` (JSON) or `{API_BASE}/docs/openapi.yaml` (YAML). To test webhooks locally, expose your receiver through any public HTTPS tunnel or a deployed staging URL — the API must be able to reach it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for change workflow.
 

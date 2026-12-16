@@ -14,13 +14,16 @@ async function registerWebhookEndpoint() {
   const baseUrl = process.env.FIKASHOP_API_URL ?? 'https://api.fikashop.app';
   const partnerCode = process.env.FIKASHOP_PARTNER_CODE ?? '';
   const webhookUrl = process.env.FIKASHOP_WEBHOOK_URL ?? 'https://your-app.example/webhooks/fikashop';
-  const webhookSecret = process.env.FIKASHOP_WEBHOOK_SECRET ?? 'whsec_change_me';
+  const webhookSecret = process.env.FIKASHOP_WEBHOOK_SECRET ?? '';
 
   if (!adminToken) {
     throw new Error('Set FIKASHOP_ADMIN_ACCESS_TOKEN (dashboard Settings → API keys)');
   }
   if (!partnerCode) {
     throw new Error('Set FIKASHOP_PARTNER_CODE for X-Partner-Id');
+  }
+  if (!webhookSecret) {
+    throw new Error('Set FIKASHOP_WEBHOOK_SECRET to the shared secret your receiver will verify with');
   }
 
   const client = createFikashopClient({
@@ -38,8 +41,9 @@ async function registerWebhookEndpoint() {
     subscribed_events: [],
   });
 
-  if (!resp.ok) {
-    throw new Error(resp.problem ?? `Webhook registration failed (${resp.status})`);
+  const failure = resp as { ok: boolean; problem?: string | null; status?: number };
+  if (!failure.ok) {
+    throw new Error(failure.problem ?? `Webhook registration failed (${failure.status ?? 'network error'})`);
   }
 
   // Response includes id, uuid, url, enabled, is_default, subscribed_events, created_at

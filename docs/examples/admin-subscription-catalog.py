@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Admin subscription catalog example — server-only (admin token + X-Partner-Id)."""
+"""Admin subscription catalog example — server-only (admin token + X-Partner-Id).
+
+Requires: pip install requests
+"""
 
 from __future__ import annotations
 

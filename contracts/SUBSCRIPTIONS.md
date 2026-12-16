@@ -12,8 +12,8 @@ Self-contained contract for third-party apps integrating with fikashop-api **Sub
 
 Subscriptions bill from the user's **partner-scoped wallet**. Users subscribe to a **plan cost slug** (e.g. `pro-monthly`) from the catalog — not the plan slug. On subscribe, the wallet is charged immediately:
 
-- Sufficient funds → `active: true`
-- Insufficient funds → `active: false` and `unpaid_invoices[]` may list a dunning invoice to collect
+- Sufficient funds → `201` `active: true` (already-active re-subscribe → `200`)
+- Insufficient funds → **`402`** `active: false` and `unpaid_invoices[]` may list a dunning invoice to collect
 
 The catalog is **read-only** for typical integrators — use slugs from `GET …/plans/`. Metered capabilities use the **feature API**: gate with `GET …/features/{code}/access/`, record usage with `POST …/features/{code}/bill/`.
 
@@ -43,7 +43,7 @@ Bearer + X-Partner-Id
 
 **Precedence:** query `?partner=` → header `X-Partner-Id` → session `partner_id` (browser only). Numeric = partner PK; non-numeric = partner code (e.g. `acme-mobility`).
 
-Send the **same** `X-Partner-Id` on subscribe, balance, deposit, feature bill, and transactions.
+Partner context is **optional** on the routes in this guide except `user-balance/` (and `wallet-debit/`): absent partner means the global wallet for balance/deposit/subscribe and platform-only plans for the catalog. Send the **same** `X-Partner-Id` on subscribe, balance, deposit, feature bill, and transactions so billing stays in one wallet.
 
 ### Subscription `meta` (billing provenance)
 
@@ -92,6 +92,7 @@ Base path: **`/subscriptions/api/subscriptions/`**
 | Method | Path                              | Purpose                                                                             | Fixture(s)                                                                                                                                                                                                                                                      |
 | ------ | --------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET    | `/`                               | List subscriptions + wallet `balance`; `?page=`/`?size=`, `?tags=` (AND), `?point=` | [subscriptions-list.json](fixtures/subscriptions-list.json)                                                                                                                                                                                                     |
+| GET    | `/{id}/`                          | Single subscription (same shape as a list row)                                      | [subscriptions-list.json](fixtures/subscriptions-list.json)                                                                                                                                                                                                     |
 | POST   | `/`                               | Subscribe (`plan_cost_slug`)                                                        | [subscribe-response.json](fixtures/subscribe-response.json), [subscribe-response-inactive-dunning.json](fixtures/subscribe-response-inactive-dunning.json)                                                                                                      |
 | GET    | `/plans/`                         | Plan catalog; `?tags=`, `?point=`, `?includes=subscribed_plan_cost_id`              | [subscription-plans.json](fixtures/subscription-plans.json), [subscription-plans-filtered-by-tag.json](fixtures/subscription-plans-filtered-by-tag.json), [subscription-plans-with-subscribed-cost.json](fixtures/subscription-plans-with-subscribed-cost.json) |
 | GET    | `/plans/{plan_id}/`               | Single plan (same catalog rules)                                                    | [subscription-plan-detail.json](fixtures/subscription-plan-detail.json)                                                                                                                                                                                         |
@@ -169,12 +170,13 @@ Optional correlation: [subscribe-request-with-client-reference.json](fixtures/su
 | Response                                                    | Fixture                                                                                       |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `201` — wallet funded, `active: true`                       | [subscribe-response.json](fixtures/subscribe-response.json)                                   |
-| `201` — underfunded, `active: false` + dunning + `recovery` | [subscribe-response-inactive-dunning.json](fixtures/subscribe-response-inactive-dunning.json) |
+| `200` — already actively subscribed to this cost            | [subscribe-response.json](fixtures/subscribe-response.json)                                   |
+| `402` — underfunded, `active: false` + dunning + `recovery` | [subscribe-response-inactive-dunning.json](fixtures/subscribe-response-inactive-dunning.json) |
 | `400` — unknown slug (no bootstrap `plan` block)            | [subscribe-error-unknown-slug.json](fixtures/subscribe-error-unknown-slug.json)               |
 
 **Recovery hints:** read-only `recovery.recommended_action` — `none` | `wallet_topup` | `pay_dunning_invoice` plus optional `dunning_invoice_uuid`. See [PRODUCTION.md](PRODUCTION.md).
 
-**Idempotency:** repeat the same `Idempotency-Key` within 24h to receive the cached subscribe response (safe retries after network loss).
+**Idempotency:** repeat the same `Idempotency-Key` within 24h to receive the cached subscribe response (safe retries after network loss). Only **2xx** responses are cached — a `402`/`400` releases the key and a retry re-executes; a concurrent same-key request receives `425`.
 
 Slug-first: third-party integrators use slugs from `GET …/plans/` only. Creating plans via API is platform/bootstrap only.
 
@@ -354,7 +356,7 @@ Without `subscription_id` / `subscribed_partner`, the **most recently started** 
 | Quota exhausted        | `200`, `allowed: false` | [feature-access-quota-exhausted.json](fixtures/feature-access-quota-exhausted.json) |
 | Not on plan            | `200`, `allowed: false` | [feature-access-not-on-plan.json](fixtures/feature-access-not-on-plan.json)         |
 | No active subscription | `403`                   | [feature-access-no-subscription.json](fixtures/feature-access-no-subscription.json) |
-| Unknown feature        | `404`                   | —                                                                                   |
+| Unknown feature        | `404` (only when an active subscription exists — the no-subscription `403` guard runs first)                   | —                                                                                   |
 
 Always call access **before** each gated action. For `rate` features, list `feature_usage[]` may zero `used` when the window elapsed — access is authoritative.
 
@@ -387,9 +389,9 @@ Optional query params: `?subscription_id={uuid}` and/or `?subscribed_partner={id
 | `boolean` | `allowed` true/false         | Not billable (`400`)                                            |
 | `quota`   | `used`, `remaining`, `quota` | Increments usage; overage debits wallet when `overage_rate` set |
 | `rate`    | Windowed `remaining`         | Increments within window; no wallet charge                      |
-| `usage`   | Usage counters               | Always debits wallet per `overage_rate` / tiers                 |
+| `usage`   | Usage counters               | Always debits wallet per `overage_rate` / tiers (`400` when a `usage` feature has no rate configured) |
 
-**Concurrency:** send header `Idempotency-Key` on bill for safe retries (24h cache). Bill immediately after a successful action, or accept `402`/`429` if another request consumed quota first. After overage with wallet debit, `remaining` may be **negative**.
+**Concurrency:** send header `Idempotency-Key` on bill for safe retries (24h cache, 2xx responses only; concurrent same-key → `425`). Note bill also keeps a per-subscription+feature meta cache keyed by your key — never reuse a key with a different `quantity`. Bill immediately after a successful action, or accept `402`/`429` if another request consumed quota first. After overage with wallet debit, `remaining` may be **negative**. The `402` body may carry `invoice_uuid` for the dunning invoice created by the failed debit.
 
 ### HTTP status matrix
 
@@ -412,7 +414,7 @@ X-Partner-Id: {partner_code}
 
 **Response `200`:** [balance-with-methods.json](fixtures/balance-with-methods.json)
 
-`balance` is the amount in the default currency; `currency` names it and `balances[]` lists every currency the wallet holds — default currency first, then alphabetical. A wallet is one ledger account per `(user, partner)`, so the same user can hold different currencies and totals per partner. Amounts are signed and may be negative.
+`balance` is the amount in the default currency (a JSON **number**; `balances[].amount` likewise, with `exchange_rate` as a string); `currency` names it and `balances[]` lists every currency the wallet holds — default currency first, then alphabetical. A wallet is one ledger account per `(user, partner)`, so the same user can hold different currencies and totals per partner. Amounts are signed and may be negative.
 
 Exclude `code === 'wallet'` from deposit method pickers. Synthetic `wallet` entry includes `meta.balance`, `meta.wallet_id`, `meta.partner`.
 
@@ -420,7 +422,7 @@ Alternative: `GET …/payment-methods/?exclude_codes=cash,wallet` → [subscript
 
 ### Balance for another user
 
-Select the user with **exactly one** of `user_id`, `phone`, or `email`.
+Select the user with **at least one** of `user_id`, `phone`, or `email`. Several identifiers are accepted when they resolve to the same user; identifiers matching nobody are ignored.
 
 ```http
 GET /subscriptions/api/subscriptions/user-balance/?user_id={id}
@@ -435,7 +437,9 @@ X-Partner-Id: {partner_code}
 
 Partner context is **required** here — unlike `…/balance/`, which falls back to the global wallet, a missing partner is `400` and a ref matching no row is `404`. Authorization: callers may read their own balance, `is_staff` / `is_superuser` may read any user, and partner staff may read users linked to the resolved partner; anything else is `403`.
 
-Errors are field-keyed on `user_id`, `phone`, `email` and `partner`, each value a plain string. A `detail` key means no single input was at fault — it carries `"Provide exactly one of user_id, phone, or email."` when none or several identifiers were sent.
+Errors are field-keyed on `user_id`, `phone`, `email` and `partner`, each value a plain string. A `detail` key means no single input was at fault — it carries `"Provide at least one of user_id, phone, or email."` when no identifier was sent, or `"Identifiers resolve to different users."` when the supplied identifiers disagree.
+
+Support/staff callers may additionally act on behalf of another user on wallet-context routes (`balance/`, subscribe, list) via `?user=` / body `user`; without it, support callers receive `400` on those routes. This is a support-only override — customer integrations act as the caller.
 
 ### Wallet top-up
 
@@ -507,10 +511,9 @@ Mobile and browser clients should **poll**; backend integrators register webhook
 | `wallet.deposit_succeeded`             | Wallet top-up confirmed — refresh balance, retry subscribe |
 | `invoice.payment_succeeded`            | Dunning invoice paid — refresh subscription state          |
 | `payment.succeeded` / `payment.failed` | Gateway session during deposit or public pay               |
+| `subscription.created` / `subscription.updated` / `subscription.cancelled` / `subscription.past_due` | Subscription lifecycle — activation, renewal, scheduled/final cancel, dunning. `subscription.updated` often follows recovery; prefer it (with `invoice.payment_succeeded`) to confirm restored access. |
 
-There are **no** partner webhooks for subscription activated/cancelled — poll `GET …/subscriptions/` or use wallet/invoice events above.
-
-Register: `POST /shop/api/admin/webhooks/endpoints/` with `X-Partner-Id`.
+Register: `POST /shop/api/admin/webhooks/endpoints/` (`X-Partner-Id` optional — omit for a global endpoint). Full catalog: [REFERENCE.md §6](REFERENCE.md#6-webhooks-server).
 
 ---
 
@@ -525,7 +528,7 @@ Register: `POST /shop/api/admin/webhooks/endpoints/` with `X-Partner-Id`.
 | Feature not billable                | `400`                           | Use access only                  |
 | No active subscription              | `403`                           | Subscribe first                  |
 | Unknown feature code                | `404`                           | Use codes from catalog           |
-| Insufficient wallet on subscribe    | `201`, `active: false`          | Top up or pay dunning invoice    |
+| Insufficient wallet on subscribe    | `402`, `active: false`          | Top up or pay dunning invoice    |
 | Auto-billing stopped                | `billing_retry_exhausted: true` | Pay dunning or top up            |
 | Insufficient wallet on feature bill | `402`                           | Top up wallet                    |
 | Quota / rate limit exceeded         | `429`                           | Upgrade, wait, or enable overage |
@@ -534,7 +537,7 @@ Register: `POST /shop/api/admin/webhooks/endpoints/` with `X-Partner-Id`.
 
 ## Integration checklist
 
-- Set `X-Partner-Id` before wallet/subscribe calls
+- Set `X-Partner-Id` before wallet/subscribe calls (optional there — absent means global wallet — but required for `user-balance/`)
 - Use `plan_cost_slug` from `GET …/plans/` (not plan slug)
 - Gate paid features with `GET …/features/{code}/access/`
 - Record usage with `POST …/features/{code}/bill/` after successful actions

@@ -144,4 +144,74 @@ describe("subscription fixtures", () => {
       expect(() => loadJson(file)).not.toThrow();
     }
   });
+
+  it("balance amounts are JSON numbers (exchange_rate stays a string)", () => {
+    const balance = loadJson("balance-with-methods.json") as {
+      balance: unknown;
+      balances: { amount: unknown }[];
+      payment_methods: { code: string; meta?: { balance?: unknown } }[];
+    };
+    expect(typeof balance.balance).toBe("number");
+    for (const entry of balance.balances) {
+      expect(typeof entry.amount).toBe("number");
+    }
+    const wallet = balance.payment_methods.find((m) => m.code === "wallet");
+    expect(typeof wallet?.meta?.balance).toBe("number");
+
+    const userBalance = loadJson("user-balance.json") as { balance: unknown };
+    expect(typeof userBalance.balance).toBe("number");
+
+    const list = loadJson("subscriptions-list.json") as { balance: unknown };
+    expect(typeof list.balance).toBe("number");
+  });
+
+  it("plan costs and overage rates are JSON numbers", () => {
+    const plans = loadJson("subscription-plans.json") as {
+      costs: { cost: unknown }[];
+      features: { overage_rate: unknown }[];
+    }[];
+    expect(typeof plans[0].costs[0].cost).toBe("number");
+    expect(typeof plans[0].features[0].overage_rate).toBe("number");
+  });
+
+  it("public invoice totals are numbers and items carry no total", () => {
+    const invoice = loadJson("public-invoice-with-methods.json") as {
+      total: unknown;
+      supports_online_payment: unknown;
+      items: Record<string, unknown>[];
+    };
+    expect(typeof invoice.total).toBe("number");
+    expect(invoice.supports_online_payment).toBe(false);
+    for (const item of invoice.items) {
+      expect(item).not.toHaveProperty("total");
+    }
+  });
+
+  it("partners list matches the admin list serializer shape", () => {
+    const data = loadJson("partners-list.json") as {
+      total_pages: unknown;
+      results: Record<string, unknown>[];
+    };
+    expect(data).toHaveProperty("total_pages");
+    const row = data.results[0];
+    expect(row).not.toHaveProperty("email");
+    expect(row).not.toHaveProperty("phone_number");
+    expect(row).not.toHaveProperty("wallet_id");
+    expect(String(row.url)).toMatch(/\/shop\/api\/partners\/\d+\/$/);
+  });
+
+  it("wallet deposit webhook object is flat with balance_after", () => {
+    const envelope = loadJson("webhook-wallet-deposit-succeeded.json") as {
+      data: { object: Record<string, unknown> };
+    };
+    const obj = envelope.data.object;
+    expect(obj.intent).toBe("wallet-deposit");
+    expect(typeof obj.balance_after).toBe("string");
+    expect(obj).not.toHaveProperty("meta");
+  });
+
+  it("wallet deposit confirmed fixture uses the raw confirmed status", () => {
+    const data = loadJson("wallet-deposit-confirmed.json") as { status: unknown };
+    expect(data.status).toBe("confirmed");
+  });
 });

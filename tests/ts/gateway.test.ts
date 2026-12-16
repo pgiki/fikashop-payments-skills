@@ -2,12 +2,26 @@ import { describe, expect, it } from "vitest";
 import {
   FikashopGatewayPaths,
   cancelSubscription,
+  capturePayment,
+  changePlan,
   checkFeatureAccess,
   billFeatureUsage,
+  getDepositPaymentMethods,
+  getPlanOptions,
+  getPublicInvoice,
+  getSubscriptionBalance,
   getSubscriptionPlans,
   getUserBalance,
+  initiatePublicPay,
+  listSubscriptions,
+  listUserPartners,
   parsePartnerList,
+  pollSubscriptionActive,
   reactivateSubscription,
+  subscribeToPlan,
+  waitForInvoicePaid,
+  waitForWalletCredit,
+  walletDeposit,
 } from "../../packages/ts/src/gateway";
 import type { FikashopClient } from "../../packages/ts/src/client";
 
@@ -215,5 +229,224 @@ describe("gateway subscription paths", () => {
       { phone: "0712345678" },
       { email: "customer@example.com" },
     ]);
+  });
+});
+
+type CapturedCall = { method: string; url: string; body?: unknown; config?: unknown; params?: unknown };
+
+function recordingClient(responder: (call: CapturedCall) => unknown) {
+  const calls: CapturedCall[] = [];
+  const record =
+    (method: string) =>
+    async (url: string, bodyOrParams?: unknown, config?: unknown) => {
+      const call: CapturedCall = {
+        method,
+        url,
+        ...(method === "get" || method === "delete"
+          ? { params: bodyOrParams }
+          : { body: bodyOrParams, config }),
+      };
+      calls.push(call);
+      return responder(call);
+    };
+  const client = {
+    get: record("get"),
+    post: record("post"),
+    patch: record("patch"),
+    delete: record("delete"),
+  } as unknown as FikashopClient;
+  return { client, calls };
+}
+
+describe("gateway wallet + checkout helpers", () => {
+  it("listUserPartners and getSubscriptionBalance use admin/balance paths", async () => {
+    const { client, calls } = recordingClient(() => ({ ok: true, data: {} }));
+    await listUserPartners(client, { page: 1 });
+    await getSubscriptionBalance(client);
+    expect(calls.map((c) => c.url)).toEqual([
+      "/shop/api/admin/partners/",
+      "/subscriptions/api/subscriptions/balance/",
+    ]);
+  });
+
+  it("getDepositPaymentMethods excludes the synthetic wallet method", async () => {
+    const { client } = recordingClient(() => ({
+      ok: true,
+      data: {
+        payment_methods: [
+          { code: "wallet", name: "Wallet" },
+          { code: "mpesa", name: "M-Pesa" },
+        ],
+      },
+    }));
+    const { methods } = await getDepositPaymentMethods(client);
+    expect(methods.map((m) => m.code)).toEqual(["mpesa"]);
+  });
+
+  it("walletDeposit posts deposit payload with Idempotency-Key header", async () => {
+    const { client, calls } = recordingClient(() => ({ ok: true, data: {} }));
+    await walletDeposit(client, {
+      total: "10000.00",
+      variant: "mpesa",
+      currency: "TZS",
+      inputFields: { billing_phone: "+255712345678" },
+      idempotencyKey: "dep-key-1",
+    });
+    expect(calls[0].url).toBe("/subscriptions/api/subscriptions/wallet-deposit/");
+    expect(calls[0].body).toEqual({
+      total: "10000.00",
+      variant: "mpesa",
+      currency: "TZS",
+      description: "Wallet top up",
+      input_fields: { billing_phone: "+255712345678" },
+    });
+    expect(calls[0].config).toEqual({ headers: { "Idempotency-Key": "dep-key-1" } });
+  });
+
+  it("subscribeToPlan sends subscribed_partner/client_reference/metadata + idempotency", async () => {
+    const { client, calls } = recordingClient(() => ({ ok: true, data: {} }));
+    await subscribeToPlan(client, "pro-monthly", {
+      subscribedPartner: "shop-a",
+      clientReference: "order-8842",
+      metadata: { cart_id: "cart-99" },
+      idempotencyKey: "sub-key-1",
+    });
+    expect(calls[0].url).toBe("/subscriptions/api/subscriptions/");
+    expect(calls[0].body).toEqual({
+      plan_cost_slug: "pro-monthly",
+      subscribed_partner: "shop-a",
+      client_reference: "order-8842",
+      metadata: { cart_id: "cart-99" },
+    });
+    expect(calls[0].config).toEqual({ headers: { "Idempotency-Key": "sub-key-1" } });
+  });
+
+  it("subscribeToPlan omits empty optional fields", async () => {
+    const { client, calls } = recordingClient(() => ({ ok: true, data: {} }));
+    await subscribeToPlan(client, "pro-monthly");
+    expect(calls[0].body).toEqual({ plan_cost_slug: "pro-monthly" });
+    expect(calls[0].config).toEqual({});
+  });
+
+  it("changePlan defaults to immediate and passes next_cycle through", async () => {
+    const { client, calls } = recordingClient(() => ({ ok: true, data: {} }));
+    await changePlan(client, { subscriptionId: "sub-1", targetPlanCostSlug: "pro-yearly" });
+    expect(calls[0].body).toEqual({
+      subscription_id: "sub-1",
+      target_plan_cost_slug: "pro-yearly",
+      effective_mode: "immediate",
+    });
+    await changePlan(client, {
+      subscriptionId: "sub-1",
+      targetPlanCostSlug: "pro-yearly",
+      effectiveMode: "next_cycle",
+    });
+    expect(calls[1].body).toEqual({
+      subscription_id: "sub-1",
+      target_plan_cost_slug: "pro-yearly",
+      effective_mode: "next_cycle",
+    });
+  });
+
+  it("listSubscriptions and getPlanOptions build query params", async () => {
+    const { client, calls } = recordingClient(() => ({ ok: true, data: {} }));
+    await listSubscriptions(client, { tags: ["enterprise", "featured"], point: "39.28,-6.82", page: 2, size: 5 });
+    expect(calls[0].params).toEqual({
+      tags: "enterprise,featured",
+      point: "39.28,-6.82",
+      page: 2,
+      size: 5,
+    });
+    await getPlanOptions(client, "sub-uuid", { point: "39.28,-6.82" });
+    expect(calls[1].url).toBe("/subscriptions/api/subscriptions/plan-options/");
+    expect(calls[1].params).toEqual({ for_subscription: "sub-uuid", point: "39.28,-6.82" });
+  });
+
+  it("Checkout B helpers use public invoice + root payments paths", async () => {
+    const { client, calls } = recordingClient(() => ({ ok: true, data: {} }));
+    await getPublicInvoice(client, "inv-uuid");
+    await initiatePublicPay(client, "inv-uuid", "mpesa");
+    await capturePayment(client, "pay-ref", { billing_phone: "+255712345678" });
+    expect(calls.map((c) => c.url)).toEqual([
+      "/invoices/api/public/inv-uuid/",
+      "/invoices/api/public/inv-uuid/pay/",
+      "/payments/process/pay-ref/",
+    ]);
+    expect(calls[1].body).toEqual({ payment_method_code: "mpesa" });
+    expect(calls[2].body).toEqual({
+      action: "capture",
+      input_fields: { billing_phone: "+255712345678" },
+    });
+  });
+
+  it("billFeatureUsage sends Idempotency-Key header and point param", async () => {
+    let capturedConfig: unknown;
+    let capturedParams: unknown;
+    const client = {
+      post: async (_url: string, _body: unknown, config?: { headers?: unknown; params?: unknown }) => {
+        capturedConfig = config;
+        capturedParams = config?.params;
+        return { ok: true, data: {} };
+      },
+    } as unknown as FikashopClient;
+    await billFeatureUsage(client, "sms_outbound", {
+      quantity: 3,
+      point: "39.28,-6.82",
+      idempotencyKey: "bill-key-1",
+    });
+    expect(capturedParams).toEqual({ point: "39.28,-6.82" });
+    expect(capturedConfig).toMatchObject({ headers: { "Idempotency-Key": "bill-key-1" } });
+  });
+});
+
+describe("gateway poll helpers", () => {
+  it("pollSubscriptionActive returns the matching active subscription", async () => {
+    let attempts = 0;
+    const { client } = recordingClient(() => {
+      attempts += 1;
+      return {
+        ok: true,
+        data: {
+          subscriptions:
+            attempts < 2
+              ? [{ id: "sub-1", active: false }]
+              : [{ id: "sub-1", active: true }],
+        },
+      };
+    });
+    const found = await pollSubscriptionActive(client, { subscriptionId: "sub-1", maxAttempts: 3, intervalMs: 0 });
+    expect(found?.id).toBe("sub-1");
+    expect(attempts).toBe(2);
+  });
+
+  it("pollSubscriptionActive returns null after maxAttempts", async () => {
+    const { client } = recordingClient(() => ({
+      ok: true,
+      data: { subscriptions: [{ id: "sub-1", active: false }] },
+    }));
+    await expect(
+      pollSubscriptionActive(client, { maxAttempts: 2, intervalMs: 0 }),
+    ).resolves.toBeNull();
+  });
+
+  it("waitForWalletCredit returns once balance reaches the target", async () => {
+    let attempts = 0;
+    const { client } = recordingClient(() => {
+      attempts += 1;
+      return { ok: true, data: { balance: attempts < 2 ? 100 : 15000 } };
+    });
+    await expect(
+      waitForWalletCredit(client, "10000.00", { maxAttempts: 3, intervalMs: 0 }),
+    ).resolves.toBe("15000");
+  });
+
+  it("waitForInvoicePaid returns the invoice once paid", async () => {
+    let attempts = 0;
+    const { client } = recordingClient(() => {
+      attempts += 1;
+      return { ok: true, data: { uuid: "inv-1", status: attempts < 2 ? "pending" : "paid" } };
+    });
+    const invoice = await waitForInvoicePaid(client, "inv-1", { maxAttempts: 3, intervalMs: 0 });
+    expect(invoice?.status).toBe("paid");
   });
 });

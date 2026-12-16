@@ -6,17 +6,35 @@
   "grace_period": 3,
   "partner_id": null,
   "partner_code": null,
-  "tags": ["featured", "pro"],
+  "tags": [
+    "featured",
+    "pro"
+  ],
   "service_area": {
     "type": "MultiPolygon",
     "coordinates": [
       [
         [
-          [39.0, -7.0],
-          [39.5, -7.0],
-          [39.5, -6.5],
-          [39.0, -6.5],
-          [39.0, -7.0]
+          [
+            39.0,
+            -7.0
+          ],
+          [
+            39.5,
+            -7.0
+          ],
+          [
+            39.5,
+            -6.5
+          ],
+          [
+            39.0,
+            -6.5
+          ],
+          [
+            39.0,
+            -7.0
+          ]
         ]
       ]
     ]
@@ -27,7 +45,7 @@
       "slug": "pro-monthly",
       "recurrence_period": 1,
       "recurrence_unit": "month",
-      "cost": "15000.0000",
+      "cost": 15000.0,
       "currency": "TZS"
     },
     {
@@ -35,7 +53,7 @@
       "slug": "pro-yearly",
       "recurrence_period": 1,
       "recurrence_unit": "year",
-      "cost": "150000.0000",
+      "cost": 150000.0,
       "currency": "TZS"
     }
   ],
@@ -49,7 +67,7 @@
       "enabled": true,
       "quota": 100,
       "rate_limit": null,
-      "overage_rate": "0.0500",
+      "overage_rate": 0.05,
       "meta": {},
       "pricing_tiers": []
     }

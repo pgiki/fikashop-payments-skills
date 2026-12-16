@@ -15,12 +15,29 @@
 
 ## Contracts and docs
 
-- Update [contracts/REFERENCE.md](contracts/REFERENCE.md) when API behavior changes
-- Update [contracts/SUBSCRIPTIONS.md](contracts/SUBSCRIPTIONS.md) when subscription endpoints, recovery, or idempotency change
-- Update [fikashop-api/docs/README-subscriptions-api-integration.md](../../fikashop-api/docs/README-subscriptions-api-integration.md) and [fikashop-api/docs/README-webhooks.md](../../fikashop-api/docs/README-webhooks.md) in the same PR when webhook or subscription contracts change
-- Add or update fixtures in [contracts/fixtures/](contracts/fixtures/) — keep fixture tests green
-- Regenerate [fikashop-api/openapi.yaml](../../fikashop-api/openapi.yaml) when DRF schema changes
-- Update [SKILL.md](SKILL.md) for agent-facing quick reference
+When fikashop-api payments/subscriptions behavior changes:
+
+1. Update the source guides in the sibling API checkout (plain paths, not links — this pack must stay self-contained):
+   - `fikashop-api/docs/README-subscriptions-api-integration.md`
+   - `fikashop-api/docs/README-webhooks.md`
+2. Run `scripts/sync-guides.sh` to refresh the vendored copies under `docs/`
+3. Update distilled contracts if the fast path changed:
+   - [contracts/REFERENCE.md](contracts/REFERENCE.md)
+   - [contracts/SUBSCRIPTIONS.md](contracts/SUBSCRIPTIONS.md)
+   - [contracts/ADMIN-SUBSCRIPTIONS.md](contracts/ADMIN-SUBSCRIPTIONS.md)
+   - [contracts/PRODUCTION.md](contracts/PRODUCTION.md)
+   - [contracts/ENDPOINTS.md](contracts/ENDPOINTS.md)
+   - [contracts/GLOSSARY.md](contracts/GLOSSARY.md)
+   - [contracts/payments-allowlist.json](contracts/payments-allowlist.json)
+   - [contracts/status-map.json](contracts/status-map.json)
+4. With the sibling API checkout available, run `npm run sync:openapi` to refresh the allowlisted OpenAPI snapshot.
+5. Add or update fixtures in [contracts/fixtures/](contracts/fixtures/) — keep fixture tests green
+6. Update [SKILL.md](SKILL.md) and [CHANGELOG.md](CHANGELOG.md)
+7. Run `npm run check:contract-drift`, `npm test` (in `packages/ts/`), `pytest tests/python`, and `npm run check:links`.
+
+## Link policy
+
+This skill pack must not link to private monorepo repositories. Relative links must stay inside this repo; live API schemas are referenced as `{API_BASE}/docs/`. Run `npm run check:links` before publishing — it validates relative links/anchors and forbids private-repo URLs.
 
 ## Cursor skill sync
 
@@ -28,10 +45,9 @@ After changing `SKILL.md` or contracts, ensure symlinks point at this repo (not 
 
 ```bash
 ln -sf "$(pwd)" ~/.cursor/skills/fikashop-payments-skills
-# Monorepo: from fikashop root
-ln -sf "$(pwd)/fikashop-payments-skills" .cursor/skills/fikashop-payments-skills
+ln -sf "$(pwd)" .cursor/skills/fikashop-payments-skills   # optional, per-project
 ```
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs TS build + dist check, TS tests, and Python tests on push/PR to `main`.
+GitHub Actions (`.github/workflows/ci.yml`) runs TS build + dist check, TS tests, Python tests, the pinned payments OpenAPI contract check, the vendored-guide marker check, and documentation link checks on push/PR to `main`. For a live source comparison, run `npm run check:contract-drift` with `fikashop-api` checked out beside this repo or set `FIKASHOP_API_DOC` / `FIKASHOP_OPENAPI`.

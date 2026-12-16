@@ -23,6 +23,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install root tooling
+        run: npm ci
+
+      - name: Check payments OpenAPI contract
+        run: npm run check:openapi
+
+      - name: Check vendored guide marker
+        run: npm run check:guide-sync
+
       - name: Install TS dependencies
         run: npm ci
         working-directory: packages/ts
@@ -38,8 +47,17 @@ jobs:
         run: npm test
         working-directory: packages/ts
 
+      - name: Check documentation links
+        run: npm run check:links
+
+      - name: Typecheck examples
+        run: npm run typecheck:examples
+
       - name: Install Python package
         run: pip install -e packages/python[dev]
 
       - name: Run Python tests
         run: pytest tests/python -q
+
+      - name: Compile Python examples
+        run: python -m py_compile docs/examples/*.py packages/python/fikashop_gateway/*.py

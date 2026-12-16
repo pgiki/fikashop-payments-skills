@@ -34,6 +34,6 @@ For teams migrating from Stripe Billing / Checkout patterns.
 - **Wallet-first billing** — subscribe debits partner-scoped wallet; card/PSP is for top-up and dunning invoice pay, not direct subscription charge
 - **Two-step PSP checkout** — `/pay/` then `/payments/process/{ref}/` with `input_fields` on capture
 - **No hosted Payment Element** — render forms from API `input_fields`
-- **Admin API key** — dashboard OIDC token for server setup; not a Stripe-style restricted secret key per customer (future P3)
+- **Admin API key** — dashboard OIDC token for server setup; not a Stripe-style restricted secret key per customer, and it does not impersonate end users
 
 See [PRODUCTION.md](PRODUCTION.md) for operational guidance.

@@ -14,6 +14,7 @@
  */
 import {
   createFikashopClient,
+  defaultFieldValues,
   getDepositPaymentMethods,
   getInputFieldsForMethod,
   getSubscriptionPlans,
@@ -65,10 +66,7 @@ async function subscribeWithTopUp(
   }
 
   const fields = getInputFieldsForMethod(method);
-  const values: Record<string, string | boolean> = {};
-  for (const f of fields) {
-    values[f.code] = f.type === 'boolean' || f.type === 'checkbox' ? false : '';
-  }
+  const values: Record<string, string | boolean> = defaultFieldValues(fields);
   const errors = validateFieldValues(fields, values);
   if (errors.length > 0) {
     throw new Error(errors.map((e) => e.message).join('; '));

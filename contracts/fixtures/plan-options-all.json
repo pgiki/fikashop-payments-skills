@@ -6,7 +6,7 @@
     "plan_description": "Basic tier",
     "recurrence_period": 1,
     "recurrence_unit": "month",
-    "cost": "5000.0000",
+    "cost": 5000.0,
     "currency": "TZS"
   },
   {
@@ -16,7 +16,7 @@
     "plan_description": "Full access",
     "recurrence_period": 1,
     "recurrence_unit": "month",
-    "cost": "15000.0000",
+    "cost": 15000.0,
     "currency": "TZS"
   }
 ]

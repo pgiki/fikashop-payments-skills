@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@fikashop/payment-gateway-client": ["./packages/ts/src/index.ts"]
+    }
+  },
+  "include": [
+    "docs/examples/checkout-invoice.ts",
+    "docs/examples/subscribe-and-topup.ts",
+    "docs/examples/plans-by-tag.ts",
+    "docs/examples/admin-subscription-catalog.ts",
+    "docs/examples/feature-gating-and-bill.ts",
+    "docs/examples/dunning-recovery.ts",
+    "docs/examples/server-webhook-setup.ts",
+    "docs/examples/webhook-host-handler.ts",
+    "docs/examples/express_webhook.ts"
+  ]
+}

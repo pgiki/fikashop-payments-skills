@@ -1,15 +1,15 @@
 {
   "wallet_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  "balance": "45250.0000",
+  "balance": 45250.0,
   "currency": "TZS",
   "balances": [
     {
       "currency": "TZS",
-      "amount": "45250.0000"
+      "amount": 45250.0
     },
     {
       "currency": "USD",
-      "amount": "18.5000"
+      "amount": 18.5
     }
   ],
   "payment_methods": [
@@ -21,7 +21,7 @@
       "image_url": null,
       "input_fields": [],
       "meta": {
-        "balance": "45250.0000",
+        "balance": 45250.0,
         "wallet_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "partner": 42
       }
@@ -45,7 +45,9 @@
           }
         }
       ],
-      "countries": ["TZ"]
+      "countries": [
+        "TZ"
+      ]
     },
     {
       "code": "tigo_pesa",
@@ -64,7 +66,9 @@
           "schema": null
         }
       ],
-      "countries": ["TZ"]
+      "countries": [
+        "TZ"
+      ]
     },
     {
       "code": "card",
@@ -78,7 +82,7 @@
           "label": "Receipt email",
           "type": "string",
           "is_required": false,
-          "help_text": "Optional — receipt will be sent here",
+          "help_text": "Optional \u2014 receipt will be sent here",
           "default_value": null,
           "schema": null
         },

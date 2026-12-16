@@ -137,7 +137,8 @@ function userBalanceParams(
  * partner is a `400` and an unknown ref a `404`; `403` means the caller may not read that
  * user (only self, `is_staff`/`is_superuser`, or partner staff reading a linked user).
  *
- * Pass exactly one identifier: `{ userId }`, `{ phone }`, or `{ email }`. Phone may be
+ * Pass one identifier: `{ userId }`, `{ phone }`, or `{ email }` (the API also
+ * accepts several identifiers when they resolve to the same user). Phone may be
  * E.164 or local form (default region `TZ`); an email shared by several users is a `400`.
  */
 export async function getUserBalance(

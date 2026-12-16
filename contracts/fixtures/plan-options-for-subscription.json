@@ -6,7 +6,7 @@
     "plan_description": "Full access",
     "recurrence_period": 1,
     "recurrence_unit": "year",
-    "cost": "150000.0000",
+    "cost": 150000.0,
     "currency": "TZS"
   }
 ]

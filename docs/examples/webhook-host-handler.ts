@@ -22,31 +22,33 @@ const handler = {
   },
 };
 
-const router = createWebhookRouter({
-  'subscription.updated': async (obj) => {
+const handlers = {
+  'subscription.updated': async (obj: Record<string, unknown>) => {
     if (obj.active === true) {
       // Unlock features for subscription_id
       console.log('subscription active', obj.subscription_id);
     }
   },
-  'subscription.past_due': async (obj) => {
+  'subscription.past_due': async (obj: Record<string, unknown>) => {
     console.log('past due — show recovery UI', obj.unpaid_invoices);
   },
-  'wallet.deposit_succeeded': async (obj) => {
-    console.log('wallet credited', obj.balance_after, obj.user_id);
+  'wallet.deposit_succeeded': async (obj: Record<string, unknown>) => {
+    console.log('wallet credited', obj.amount, obj.currency, obj.balance_after);
   },
-  'invoice.payment_succeeded': async (obj) => {
+  'invoice.payment_succeeded': async (obj: Record<string, unknown>) => {
     // Dunning Path B — subscription.updated often follows
     console.log('invoice paid', obj.invoice_uuid, obj.amount_paid);
   },
-  'payment.refunded': async (obj) => {
+  'payment.refunded': async (obj: Record<string, unknown>) => {
     console.log('refund posted', obj.refund_id, obj.refunded_amount, obj.payment_reference);
     // Reverse entitlements / notify finance
   },
-  'payment.failed': async (obj) => {
+  'payment.failed': async (obj: Record<string, unknown>) => {
     console.log('payment failed', obj.failure_message, obj.failure_code);
   },
-});
+};
+
+const router = createWebhookRouter(handlers);
 
 /** Example Express-style handler */
 export async function handleFikashopWebhook(req: {
@@ -61,7 +63,7 @@ export async function handleFikashopWebhook(req: {
     fikashopSignature,
     secret: secret || null,
     handler,
-    router,
+    router: handlers,
   });
 }
 

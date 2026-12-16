@@ -4,21 +4,20 @@
   "external_invoice_reference": "ext-withdrawal-9912",
   "status": "pending",
   "currency": "TZS",
-  "balance": "50000.00",
-  "total": "50000.00",
-  "amount_paid": "0.00",
+  "balance": 50000.0,
+  "total": 50000.0,
+  "amount_paid": 0.0,
   "from_address": "John Driver\ndriver@example.com",
   "to_address": "Acme Mobility",
   "public_pay_blocked": true,
-  "public_pay_blocked_reason": "Online payment is not available for withdrawal requests.",
+  "public_pay_blocked_reason": "This invoice was issued by you to your mobility partner. Online payment from the app is not available; your partner settles it separately.",
   "payment_methods": [],
   "items": [
     {
       "id": 1,
       "name": "Wallet withdrawal",
-      "quantity": "1.00",
-      "unit_cost": "50000.00",
-      "total": "50000.00"
+      "quantity": 1.0,
+      "unit_cost": 50000.0
     }
   ]
 }

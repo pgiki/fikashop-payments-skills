@@ -6,7 +6,6 @@ import {
   createAdminSubscriptionPlan,
   createFikashopClient,
   deleteAdminPlanCost,
-  deleteAdminPlanFeature,
   deleteAdminSubscriptionPlan,
   updateAdminSubscriptionPlan,
 } from '@fikashop/payment-gateway-client';
@@ -76,10 +75,9 @@ async function manageCatalog() {
     }
   }
 
-  const featureRow = created.data.features?.[0];
-  if (featureRow && 'id' in featureRow && featureRow.id) {
-    await deleteAdminPlanFeature(client, String(featureRow.id));
-  }
+  // Feature rows in plan responses carry code/quota, not the PlanFeature
+  // row id — fetch the plan's features via the admin API before deleting
+  // a single feature link (see ADMIN-SUBSCRIPTIONS.md).
 
   await deleteAdminSubscriptionPlan(client, planId);
 }

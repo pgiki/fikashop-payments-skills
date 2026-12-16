@@ -21,18 +21,30 @@ from fikashop_gateway import (
 )
 
 SECRET = os.environ.get("FIKASHOP_WEBHOOK_SECRET", "")
-handler = InMemoryUnifiedWebhookHandler()
-
+SECRET = SECRET or os.environ.get("BILLING_WEBHOOK_SECRET", "")
 router = create_webhook_router(
     {
         "subscription.updated": lambda obj, _event: print("subscription active?", obj.get("active")),
         "subscription.past_due": lambda obj, _event: print("past due", obj.get("unpaid_invoices")),
-        "wallet.deposit_succeeded": lambda obj, _event: print("wallet credited", obj.get("balance_after")),
+        "wallet.deposit_succeeded": lambda obj, _event: print(
+            "wallet credited", obj.get("amount"), obj.get("currency")
+        ),
         "invoice.payment_succeeded": lambda obj, _event: print("invoice paid", obj.get("invoice_uuid")),
         "payment.refunded": lambda obj, _event: print("refund", obj.get("refund_id")),
         "payment.failed": lambda obj, _event: print("payment failed", obj.get("failure_message")),
     }
 )
+
+
+class RoutingHandler(InMemoryUnifiedWebhookHandler):
+    """In-memory dedupe/audit handler that also dispatches to the router."""
+
+    def handle_event(self, event, payload) -> None:
+        router(event, payload)
+        super().handle_event(event, payload)
+
+
+handler = RoutingHandler()
 
 
 @csrf_exempt
@@ -46,7 +58,6 @@ def fikashop_webhook(request):
         fikashop_signature=fikashop_signature,
         secret=SECRET or None,
         handler=handler,
-        router=router,
     )
 
     return JsonResponse(result.body, status=result.status_code)

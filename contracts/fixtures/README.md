@@ -1,6 +1,8 @@
 # Fixtures index
 
-Example payloads aligned with [fikashop-api](https://github.com/pgiki/fikashop) serializers and provider responses. Use these when building UI or validating SDK helpers — field names and shapes match production API contracts.
+Example payloads aligned with the fikashop-api serializers and provider responses. Use these when building UI or validating SDK helpers — field names and shapes match production API contracts.
+
+**Money wire types vary by endpoint:** balance/list/transactions amounts, plan `cost`, and public-invoice totals are JSON **numbers** (`exchange_rate` is a string); nested subscription `cost`, feature-bill `amount_charged`, public-pay `amount`, and webhook amounts are **strings**. Coerce with `Number(...)` before formatting where a string is documented.
 
 **Related:** [REFERENCE.md](../REFERENCE.md) · [SUBSCRIPTIONS.md](../SUBSCRIPTIONS.md) · [ADMIN-SUBSCRIPTIONS.md](../ADMIN-SUBSCRIPTIONS.md) · [status-map.json](../status-map.json)
 
@@ -8,14 +10,14 @@ Example payloads aligned with [fikashop-api](https://github.com/pgiki/fikashop) 
 
 | File                                     | Endpoint                        | Notes                                                                                                                                       |
 | ---------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [partners-list.json](partners-list.json) | `GET /shop/api/admin/partners/` | Paginated admin partners; use `code` or `id` for `X-Partner-Id`. Includes `url`, `wallet_id` (UUID), `business_type` + nested `storefront`. |
+| [partners-list.json](partners-list.json) | `GET /shop/api/admin/partners/` | Paginated admin partners (staff token); use `code` or `id` for `X-Partner-Id`. Includes `url` (`/shop/api/partners/{id}/`), `business_type` + nested `storefront`, and pagination `page`/`is_paginated`/`total_pages`. |
 
 ## Payment methods & balance
 
 | File                                                                   | Endpoint                                                | Notes                                                                                                                                                                                                                                           |
 | ---------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [balance-with-methods.json](balance-with-methods.json)                 | `GET /subscriptions/api/subscriptions/balance/`         | `wallet_id`, `balance` (4 dp) + `currency`, `balances[]` per-currency breakdown, deposit-eligible methods. Synthetic `wallet` entry includes `meta.balance`, `meta.wallet_id`, `meta.partner`.                                                  |
-| [user-balance.json](user-balance.json)                                 | `GET /subscriptions/api/subscriptions/user-balance/`    | Balance for a user, selected by exactly one of `?user_id=` / `?phone=` / `?email=`. `currency` + `balances[]` (default currency first, then alphabetical). Partner context required: 400 when absent, 404 when unknown, 403 when not permitted. |
+| [user-balance.json](user-balance.json)                                 | `GET /subscriptions/api/subscriptions/user-balance/`    | Balance for a user, selected by at least one of `?user_id=` / `?phone=` / `?email=` (several allowed when they resolve to the same user). `currency` + `balances[]` (default currency first, then alphabetical). Partner context required: 400 when absent, 404 when unknown, 403 when not permitted. |
 | [subscription-payment-methods.json](subscription-payment-methods.json) | `GET /subscriptions/api/subscriptions/payment-methods/` | Deposit methods with `?exclude_codes=`; no synthetic wallet row.                                                                                                                                                                                |
 
 ## Subscriptions — list, catalog, subscribe
@@ -30,7 +32,8 @@ Example payloads aligned with [fikashop-api](https://github.com/pgiki/fikashop) 
 | [usage-by-plan-response.json](usage-by-plan-response.json)                                   | `GET …/usage-by-plan/{plan_id}/`                              | `UserSubscription` + `feature_usage[]` (also usage-by-id).                                                                                 |
 | [point-invalid-400.json](point-invalid-400.json)                                             | `GET …/plans/?point=bad` (400)                                | Malformed `?point=` query.                                                                                                                 |
 | [subscribe-response.json](subscribe-response.json)                                           | `POST /subscriptions/api/subscriptions/` (201)                | Activated subscription after successful wallet charge.                                                                                     |
-| [subscribe-response-inactive-dunning.json](subscribe-response-inactive-dunning.json)         | `POST /subscriptions/api/subscriptions/` (201)                | Underfunded subscribe: `active: false`, `unpaid_invoices[]`.                                                                               |
+| [subscribe-request-with-client-reference.json](subscribe-request-with-client-reference.json) | `POST /subscriptions/api/subscriptions/` body                 | Subscribe with `client_reference` + `metadata` correlation.                                                                                |
+| [subscribe-response-inactive-dunning.json](subscribe-response-inactive-dunning.json)         | `POST /subscriptions/api/subscriptions/` (402)                | Underfunded subscribe: `active: false`, `unpaid_invoices[]`.                                                                               |
 | [subscribe-error-unknown-slug.json](subscribe-error-unknown-slug.json)                       | `POST /subscriptions/api/subscriptions/` (400)                | Unknown `plan_cost_slug` without bootstrap `plan` block.                                                                                   |
 
 ## Subscriptions — admin catalog (server)
@@ -88,7 +91,7 @@ Staff token + `X-Partner-Id`. See [ADMIN-SUBSCRIPTIONS.md](../ADMIN-SUBSCRIPTION
 | -------------------------------------------------------------------- | ------------- | --------------------------------------------------------------- |
 | [wallet-deposit-request.json](wallet-deposit-request.json)           | POST body     | M-Pesa top-up with `variant` + `input_fields.billing_phone`.    |
 | [wallet-deposit-request-tigo.json](wallet-deposit-request-tigo.json) | POST body     | Tigo Pesa variant.                                              |
-| [wallet-deposit-confirmed.json](wallet-deposit-confirmed.json)       | POST response | Synchronous confirm: `status: success`.                         |
+| [wallet-deposit-confirmed.json](wallet-deposit-confirmed.json)       | POST response | Sync-confirmed raw status: `status: confirmed`.                         |
 | [wallet-deposit-redirect.json](wallet-deposit-redirect.json)         | POST response | Card / hosted checkout redirect; `meta.intent: wallet-deposit`. |
 
 ## Checkout B — public invoice pay
@@ -98,7 +101,7 @@ Staff token + `X-Partner-Id`. See [ADMIN-SUBSCRIPTIONS.md](../ADMIN-SUBSCRIPTION
 | [public-invoice-with-methods.json](public-invoice-with-methods.json) | GET response        | Full invoice detail; use dunning `uuid` from subscribe inactive fixture. |
 | [public-invoice-blocked.json](public-invoice-blocked.json)           | GET response        | Withdrawal-request invoice: `public_pay_blocked: true`.                  |
 | [public-pay-init.json](public-pay-init.json)                         | POST response (201) | `payment_reference`, `process_url`, `amount`, `currency`.                |
-| [capture-request.json](capture-request.json)                         | POST body           | Generic capture with text + checkbox `input_fields`.                     |
+| [capture-request.json](capture-request.json)                         | POST body           | Generic capture with phone + boolean fields.                     |
 | [capture-request-payintz.json](capture-request-payintz.json)         | POST body           | PayInTZ capture with optional `operator` field.                          |
 | [capture-success.json](capture-success.json)                         | POST response       | STK push initiated: `status: waiting`.                                   |
 | [capture-redirect.json](capture-redirect.json)                       | POST response       | Card redirect from `/payments/process/{ref}/`.                           |
@@ -111,9 +114,6 @@ Staff token + `X-Partner-Id`. See [ADMIN-SUBSCRIPTIONS.md](../ADMIN-SUBSCRIPTION
 | [webhook-endpoint-create-request.json](webhook-endpoint-create-request.json)                     | POST body              | Register webhook endpoint (`subscribed_events: []` = all).       |
 | [webhook-endpoint-create-request-subset.json](webhook-endpoint-create-request-subset.json)       | POST body              | Register with event subset; `secret` write-only.                 |
 | [webhook-endpoint-create-response.json](webhook-endpoint-create-response.json)                   | POST response (201)    | Created endpoint (no `secret` in response).                      |
-| [webhook-payment-paid.json](webhook-payment-paid.json)                                           | Inbound POST           | Legacy flat payload; correlate via `invoice_id`.                 |
-| [webhook-payment-pending.json](webhook-payment-pending.json)                                     | Inbound POST           | Async payment still processing.                                  |
-| [webhook-payment-failed.json](webhook-payment-failed.json)                                       | Inbound POST           | Failed / declined payment.                                       |
 | [webhook-event-envelope.json](webhook-event-envelope.json)                                       | Inbound POST (unified) | Stripe-style envelope; verify `Fikashop-Signature`.              |
 | [webhook-wallet-deposit-succeeded.json](webhook-wallet-deposit-succeeded.json)                   | Inbound POST (unified) | `wallet.deposit_succeeded` — subscription recovery Path A.       |
 | [webhook-subscription-created.json](webhook-subscription-created.json)                           | Inbound POST (unified) | `subscription.created` after subscribe.                          |
@@ -144,11 +144,6 @@ These IDs tie examples together across flows:
 | Wallet UUID                   | `7c9e6679-7425-40de-944b-e07fc1f90ae7`    | balance, partners list, webhook deposit                        |
 | Feature codes                 | `sms_outbound`, `partner_site_ai_credits` | plans, access, bill fixtures                                   |
 
-## API sources (fikashop-api)
+## API sources
 
-- `CheckoutAvailablePaymentMethodSerializer` — `shop/oscarapi/serializers/payment.py`
-- `SubscriptionBalanceResponseSerializer` — `subscriptions/api/serializers/subscription.py`
-- `UserSubscriptionSerializer` / plan serializers — `subscriptions/api/serializers/`
-- `PublicInvoiceDetailResponseSerializer` — `invoices/serializers.py`
-- Payment methods helper — `subscriptions/api/payment_methods.py`
-- Synthetic wallet method — balance endpoint in `subscriptions/api/views/viewset.py`
+Field names follow the live API. For the deployment's machine-readable contract, use `{API_BASE}/docs/` (Swagger UI) or `{API_BASE}/docs/openapi.yaml`; this pack also pins the payments-relevant subset in [contracts/openapi-payments.yaml](../openapi-payments.yaml), generated from the endpoint allowlist in [contracts/payments-allowlist.json](../payments-allowlist.json).
