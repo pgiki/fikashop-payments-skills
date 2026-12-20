@@ -1,12 +1,12 @@
 # fikashop-payments-skills
 
-Integrate **fikashop-api** for **payments** (wallet top-up, invoice pay), **subscriptions** (plans, subscribe, features, dunning recovery, change/cancel), and **host webhooks** (async confirmation).
+Integrate **fikashop-api** for **payments** (wallet top-up, invoice pay), **subscriptions** (plans, subscribe, features, dunning recovery, change/cancel), and **host webhooks** (async confirmation). This pack is an Agent Skill in the open Agent Skills format (`SKILL.md`), so it works in any compatible coding agent — Claude Code, Cursor, Codex, Gemini CLI, OpenCode, and others. The contract is plain HTTP + JSON and can be implemented in any language or framework; the TypeScript/Python SDKs and examples are reference implementations, not requirements.
 
 Auth is via **[oidc.fikachu.com](https://oidc.fikachu.com)** — reuse the same access token if your app already uses that IdP. `X-Partner-Id` (`code` or `id`) selects the billing partner; list businesses with `GET /shop/api/admin/partners/` (staff token) to obtain one. Partner context is optional on most routes (absent = global wallet/platform catalog) but required for `user-balance/`.
 
 | Path                                                           | What                                                 |
 | -------------------------------------------------------------- | ---------------------------------------------------- |
-| [SKILL.md](SKILL.md)                                           | Cursor agent skill — use `@fikashop-payments-skills` |
+| [SKILL.md](SKILL.md)                                           | Agent skill definition — invoke as `fikashop-payments-skills` |
 | [contracts/SUBSCRIPTIONS.md](contracts/SUBSCRIPTIONS.md)       | **Subscriptions integration guide** (self-contained) |
 | [contracts/PRODUCTION.md](contracts/PRODUCTION.md)             | Production ops — idempotency, webhooks, tokens       |
 | [contracts/STRIPE-MIGRATION.md](contracts/STRIPE-MIGRATION.md) | Stripe concept mapping                               |
@@ -34,25 +34,36 @@ Auth is via **[oidc.fikachu.com](https://oidc.fikachu.com)** — reuse the same 
 | Change / cancel plan          | Subscriptions       | `getPlanOptions`, `changePlan`, `cancelSubscription`           |
 | Async confirmation            | Webhooks            | `verifyUnifiedFikashopSignature`, `process_unified_webhook`    |
 
-## Install as a Cursor skill
+## Install in your coding agent
 
-Clone the repository URL you were given, then link it:
+This pack follows the open Agent Skills format: a folder containing `SKILL.md`. Clone the repository URL you were given, then link (or copy) the folder into your agent's skills directory:
+
+| Agent | User-level skills dir | Project-level skills dir |
+|-------|-----------------------|--------------------------|
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` |
+| Cursor | `~/.cursor/skills/` | `.cursor/skills/` |
+| Codex, Gemini CLI, OpenCode, other Agent Skills-compatible agents | `~/.agents/skills/` | `.agents/skills/` |
 
 ```bash
 git clone <payments-skills-repo-url> fikashop-payments-skills
 cd fikashop-payments-skills
-ln -sf "$(pwd)" ~/.cursor/skills/fikashop-payments-skills
+# Claude Code (user-level example — swap in your agent's directory from the table):
+ln -sf "$(pwd)" ~/.claude/skills/fikashop-payments-skills
 ```
 
-Or link it into any project that should use it:
+Or link it into any project that should use it (adjust the target directory per the table):
 
 ```bash
-ln -sf /path/to/fikashop-payments-skills .cursor/skills/fikashop-payments-skills
+ln -sf /path/to/fikashop-payments-skills .claude/skills/fikashop-payments-skills
 ```
+
+Then invoke the `fikashop-payments-skills` skill in your agent (e.g. Claude Code `/fikashop-payments-skills`, Cursor `@fikashop-payments-skills`).
 
 ## Quick start
 
-**Client (TypeScript)**
+The contract is plain HTTP/JSON — implement it in any language. The snippets below use the reference SDKs shipped in this repo.
+
+**Client (TypeScript reference SDK)**
 
 ```bash
 cd packages/ts && npm install && npm test
@@ -111,7 +122,7 @@ await walletDeposit(client, {
 });
 ```
 
-**Webhooks (Python — unified events, preferred)**
+**Webhooks (Python reference SDK — unified events, preferred)**
 
 ```bash
 pip install -e packages/python[dev] && pytest tests/python

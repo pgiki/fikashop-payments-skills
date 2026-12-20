@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed — hosted checkout webhook events
+
+- Synced the vendored webhook guide (`docs/README-webhooks.md`): the API now emits five hosted-checkout lifecycle events — `checkout.session.created`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired` (27-event v1 catalog).
+- Added the five events to `WEBHOOK_EVENT_TYPES` in both reference SDKs (TS `packages/ts`, Python `packages/python`), the SKILL.md and REFERENCE.md event tables, and a new `webhook-checkout-session-completed.json` fixture. Catalog tests updated (22 → 27 types).
+
+### Changed — agent- and stack-neutral skill
+
+- The skill is no longer framed as Cursor-only: `SKILL.md`, README, and CONTRIBUTING now describe the open Agent Skills format with install instructions for Claude Code, Cursor, Codex, Gemini CLI, OpenCode, and other compatible agents (user- and project-level skills directories).
+- Stack-neutral framing: the HTTP/JSON contract is canonical; the TypeScript/Python SDKs and examples are labelled as optional reference implementations. "SDK" section renamed to "Reference SDKs (optional)".
+
 ### Docs + contract revamp (external-integrator review)
 
 - Corrected the subscription contract against the live API:

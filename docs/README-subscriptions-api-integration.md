@@ -1,4 +1,4 @@
-<!-- synced from fikashop-api/docs/README-subscriptions-api-integration.md @ 269d53dde829b5a7ecb12bc373860477f2a5e3a3+dirty — run scripts/sync-guides.sh to refresh -->
+<!-- synced from fikashop-api/docs/README-subscriptions-api-integration.md @ 1489c67236ffa2ee4398ab280dbd8f07805ca992 — run scripts/sync-guides.sh to refresh -->
 
 # Subscriptions API Integration Guide (Third-Party)
 

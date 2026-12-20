@@ -350,6 +350,11 @@ Fixture: [fixtures/webhook-event-envelope.json](fixtures/webhook-event-envelope.
 | `payment.succeeded`                                         | Gateway payment confirmed                            |
 | `payment.failed` / `payment.cancelled`                      | Payment error or cancelled                           |
 | `payment.refunded`                                          | Refund posted                                        |
+| `checkout.session.created`                                  | Hosted checkout session created                      |
+| `checkout.session.completed`                                | Hosted checkout completed; a delayed payment may still be pending |
+| `checkout.session.async_payment_succeeded`                  | Delayed payment for a completed hosted checkout succeeded |
+| `checkout.session.async_payment_failed`                     | Delayed payment for a completed hosted checkout failed |
+| `checkout.session.expired`                                  | Hosted checkout session expired before completion    |
 | `invoice.created` / `invoice.updated` / `invoice.cancelled` / `invoice.deleted` | Invoice lifecycle                                    |
 | `invoice.payment_succeeded`                                 | Invoice paid or partially paid                       |
 | `invoice.settlement_posted` / `invoice.settlement_failed`   | Ledger settlement                                    |
@@ -360,6 +365,8 @@ Fixture: [fixtures/webhook-event-envelope.json](fixtures/webhook-event-envelope.
 | `subscription.updated`                                      | Activation, renewal, dunning recovery, billing state, scheduled cancel / reactivate |
 | `subscription.cancelled`                                    | Final cancel at period end (or immediate) |
 | `subscription.past_due`                                     | Dunning invoice or failed renewal                    |
+
+**Hosted checkout session events (`checkout.session.*`):** `data.object` is a Stripe-style `checkout.session` snapshot with `id`, `status`, `payment_status`, `expires_at` (epoch), `amount_total`, `currency`, `client_reference_id`, `metadata`, `basket_id`, `order_id`, `order_number`, `partner_id`, and safe `customer_details` when available. Async outcome events may also carry `payment_reference` (`async_payment_succeeded`) or `failure_message` (`async_payment_failed`). Signed browser capabilities, partner API secrets, payment inputs, and success/cancel/failure URLs are never included. Fixture: [fixtures/webhook-checkout-session-completed.json](fixtures/webhook-checkout-session-completed.json).
 
 Correlate invoice pay via `data.object.external_invoice_reference` or `invoice_uuid`. Wallet top-ups use `intent: wallet-deposit`. Subscriptions expose `client_reference` and `recovery` hints on API responses.
 

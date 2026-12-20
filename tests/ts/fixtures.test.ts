@@ -75,6 +75,7 @@ const SUBSCRIPTION_FIXTURE_KEYS: Record<string, string[]> = {
   "webhook-payment-succeeded.json": ["id", "type", "data"],
   "webhook-payment-failed.json": ["id", "type", "data"],
   "webhook-payment-refunded.json": ["id", "type", "data"],
+  "webhook-checkout-session-completed.json": ["id", "type", "data"],
   "webhook-invoice-payment-succeeded-dunning.json": ["id", "type", "data"],
   "admin-plan-create-full-request.json": ["slug", "costs", "features"],
   "admin-plan-create-full-response.json": ["id", "slug", "costs", "features"],

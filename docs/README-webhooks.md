@@ -1,4 +1,4 @@
-<!-- synced from fikashop-api/docs/README-webhooks.md @ 269d53dde829b5a7ecb12bc373860477f2a5e3a3+dirty — run scripts/sync-guides.sh to refresh -->
+<!-- synced from fikashop-api/docs/README-webhooks.md @ 1489c67236ffa2ee4398ab280dbd8f07805ca992 — run scripts/sync-guides.sh to refresh -->
 
 # Fikashop outbound webhooks
 
@@ -68,6 +68,11 @@ HTTP headers: `Fikashop-Event-Id`, `Fikashop-Event-Type`, `Fikashop-Delivery-Id`
 | `payment.failed` | Gateway payment error |
 | `payment.cancelled` | Gateway payment rejected / cancelled |
 | `payment.refunded` | Gateway payment refunded |
+| `checkout.session.created` | Hosted checkout session created |
+| `checkout.session.completed` | Hosted checkout completed; a delayed payment may still be pending |
+| `checkout.session.async_payment_succeeded` | Delayed payment for a completed hosted checkout succeeded |
+| `checkout.session.async_payment_failed` | Delayed payment for a completed hosted checkout failed |
+| `checkout.session.expired` | Hosted checkout session expired before completion |
 | `invoice.created` | Invoice created |
 | `invoice.updated` | Invoice fields or line items changed |
 | `invoice.cancelled` | Invoice status → cancelled |
@@ -84,6 +89,15 @@ HTTP headers: `Fikashop-Event-Id`, `Fikashop-Event-Type`, `Fikashop-Delivery-Id`
 | `subscription.updated` | Activation, renewal, plan change, dunning recovery, `billing_retry_exhausted`, scheduled cancel (`cancel_at_period_end: true`), or reactivate |
 | `subscription.cancelled` | Final cancellation at period end (or immediate) |
 | `subscription.past_due` | Dunning invoice created or renewal wallet debit failed |
+
+### Hosted checkout session events (`checkout.session.*`)
+
+The `data.object` is a Stripe-style `checkout.session` snapshot containing the
+session id, status, payment status, expiry, total, currency, client reference,
+metadata, basket/order/partner identifiers, and safe customer details when
+available. Asynchronous outcome events may also include `payment_reference` or
+`failure_message`. Signed browser capabilities, partner API secrets, payment
+inputs, and success/cancel/failure URLs are never included.
 
 ### Fiscal `data.object` fields
 

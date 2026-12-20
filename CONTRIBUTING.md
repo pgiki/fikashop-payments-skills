@@ -39,13 +39,13 @@ When fikashop-api payments/subscriptions behavior changes:
 
 This skill pack must not link to private monorepo repositories. Relative links must stay inside this repo; live API schemas are referenced as `{API_BASE}/docs/`. Run `npm run check:links` before publishing — it validates relative links/anchors and forbids private-repo URLs.
 
-## Cursor skill sync
+## Agent skill install (local development)
 
-After changing `SKILL.md` or contracts, ensure symlinks point at this repo (not a stale clone):
+After changing `SKILL.md` or contracts, ensure symlinks point at this repo (not a stale clone). User-level paths shown; swap in `~/.cursor/skills/` for Cursor or `~/.agents/skills/` for Codex/Gemini CLI/OpenCode:
 
 ```bash
-ln -sf "$(pwd)" ~/.cursor/skills/fikashop-payments-skills
-ln -sf "$(pwd)" .cursor/skills/fikashop-payments-skills   # optional, per-project
+ln -sf "$(pwd)" ~/.claude/skills/fikashop-payments-skills
+ln -sf "$(pwd)" .claude/skills/fikashop-payments-skills   # optional, per-project
 ```
 
 ## CI

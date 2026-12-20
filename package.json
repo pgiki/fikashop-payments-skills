@@ -1,7 +1,7 @@
 {
   "name": "fikashop-payments-skills",
   "private": true,
-  "description": "Cursor skill pack and contract checks for fikashop payments, subscriptions, and webhooks",
+  "description": "Agent skill pack and contract checks for fikashop payments, subscriptions, and webhooks (Claude Code, Cursor, Codex, Gemini CLI, OpenCode, and other Agent Skills-compatible agents)",
   "type": "module",
   "scripts": {
     "check:links": "node scripts/check-links.mjs && npm --prefix packages/ts test -- links.test",

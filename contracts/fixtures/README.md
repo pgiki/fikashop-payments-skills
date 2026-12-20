@@ -123,6 +123,7 @@ Staff token + `X-Partner-Id`. See [ADMIN-SUBSCRIPTIONS.md](../ADMIN-SUBSCRIPTION
 | [webhook-payment-succeeded.json](webhook-payment-succeeded.json)                                 | Inbound POST (unified) | Gateway payment confirmed.                                       |
 | [webhook-payment-failed.json](webhook-payment-failed.json)                                       | Inbound POST (unified) | Gateway payment error.                                           |
 | [webhook-payment-refunded.json](webhook-payment-refunded.json)                                   | Inbound POST (unified) | Refund posted.                                                   |
+| [webhook-checkout-session-completed.json](webhook-checkout-session-completed.json)               | Inbound POST (unified) | `checkout.session.completed` — hosted checkout session snapshot. |
 | [webhook-invoice-payment-succeeded-dunning.json](webhook-invoice-payment-succeeded-dunning.json) | Inbound POST (unified) | Dunning invoice paid → subscription recovery Path B.             |
 | [webhook-signed-request.txt](webhook-signed-request.txt)                                         | HMAC example           | Compact JSON body + Python one-liner for signature verification. |
 

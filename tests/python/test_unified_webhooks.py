@@ -58,7 +58,8 @@ def test_process_unified_webhook_verifies_signature():
 
 
 def test_webhook_event_types_cover_full_v1_catalog():
-    assert len(WEBHOOK_EVENT_TYPES) == 22
+    assert len(WEBHOOK_EVENT_TYPES) == 27
+    assert "checkout.session.completed" in WEBHOOK_EVENT_TYPES
     assert "invoice.fiscal.accepted" in WEBHOOK_EVENT_TYPES
     assert "wallet.transfer_succeeded" in WEBHOOK_EVENT_TYPES
     assert "invoice.deleted" in WEBHOOK_EVENT_TYPES

@@ -42,8 +42,9 @@ describe('unified webhook helpers', () => {
     expect(seen).toBe(true);
   });
 
-  it('WEBHOOK_EVENT_TYPES covers the full v1 catalog (22 types)', () => {
-    expect(WEBHOOK_EVENT_TYPES).toHaveLength(22);
+  it('WEBHOOK_EVENT_TYPES covers the full v1 catalog (27 types)', () => {
+    expect(WEBHOOK_EVENT_TYPES).toHaveLength(27);
+    expect(WEBHOOK_EVENT_TYPES).toContain('checkout.session.completed');
     expect(WEBHOOK_EVENT_TYPES).toContain('invoice.fiscal.accepted');
     expect(WEBHOOK_EVENT_TYPES).toContain('wallet.transfer_succeeded');
     expect(WEBHOOK_EVENT_TYPES).toContain('invoice.deleted');

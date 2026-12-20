@@ -9,6 +9,8 @@ description: >-
 
 # Fikashop Payments Integration
 
+**Agent- and stack-neutral:** this skill uses the open Agent Skills format (a folder with `SKILL.md`) and works in any compatible coding agent (Claude Code, Cursor, Codex, Gemini CLI, OpenCode, …) — install it into your agent's skills directory (see the repo README) and invoke the `fikashop-payments-skills` skill. The contract is plain HTTP + JSON: implement it in whatever language/framework your app uses. The TypeScript (`packages/ts`) and Python (`packages/python`) SDKs and the `docs/examples/` files are reference implementations, not requirements.
+
 **Read first:** [REFERENCE.md](contracts/REFERENCE.md) (endpoints, response formats, webhooks) · [SUBSCRIPTIONS.md](contracts/SUBSCRIPTIONS.md) (subscriptions) · [ENDPOINTS.md](contracts/ENDPOINTS.md) (quick reference) · [fixtures/](contracts/fixtures/) ([index](contracts/fixtures/README.md))
 
 **Plain-language terms:** [GLOSSARY.md](contracts/GLOSSARY.md). **Pinned OpenAPI subset:** [openapi-payments.yaml](contracts/openapi-payments.yaml).
@@ -36,7 +38,7 @@ Fikashop provides payment processing, wallet management, and subscription billin
 
 | Context                     | Token                                                                | Use                                            |
 | --------------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
-| **Client** (React, RN, web) | User OIDC `access_token` from `https://oidc.fikachu.com`             | Wallet, invoice pay, subscribe, feature bill   |
+| **Client app** (any platform) | User OIDC `access_token` from `https://oidc.fikachu.com`             | Wallet, invoice pay, subscribe, feature bill   |
 | **Server** (backend jobs)   | `FIKASHOP_ADMIN_ACCESS_TOKEN` (a staff user's token, dashboard **Settings → API keys**) | Register webhook endpoints, admin partner/catalog APIs |
 
 **Never** ship the admin token in client bundles (`EXPO_PUBLIC_*`, mobile storage).
@@ -67,7 +69,7 @@ Partner context is **optional on most routes**: without it, wallet calls use the
 **input_fields** — from selected method only:
 
 - Submit keyed by `field.code` (not `label`/`name`)
-- Field `type` drives the control: text-like types (`string`, `phone_number`) → string input; `boolean` → boolean; numeric/date types → submit a matching string/number value. Use the SDK field helpers instead of hand-mapping types.
+- Field `type` drives the control: text-like types (`string`, `phone_number`) → string input; `boolean` → boolean; numeric/date types → submit a matching string/number value. If you use the reference SDKs, their field helpers (`getInputFieldsForMethod`, `validateFieldValues`, `defaultFieldValues`) do this mapping; otherwise map the types yourself.
 - Reset form when method changes
 - Invoice pay: submit `input_fields` on **capture** (`POST /payments/process/{ref}/`), not on `/pay/`
 
@@ -156,7 +158,7 @@ If `status` is `'redirect'` on deposit, open `redirect_url`. If `'waiting'`, wai
 
 ## Webhooks (server)
 
-Mobile clients **never** receive webhooks. Your server registers an endpoint, then fikashop delivers event envelopes to it as `POST` requests.
+Client apps **never** receive webhooks. Your server registers an endpoint, then fikashop delivers event envelopes to it as `POST` requests.
 
 ### 1. Register your endpoint
 
@@ -189,7 +191,7 @@ Ready-to-run: [server-webhook-setup.ts](docs/examples/server-webhook-setup.ts) (
 - **`Fikashop-Signature`** = HMAC-SHA256 over `{timestamp}.{raw_body}`
 - Verify **raw request bytes** — do not re-serialize JSON
 - Dedupe on envelope **`id`** (stable event id)
-- Route with `createWebhookRouter` / `processUnifiedWebhook` (TS) or `create_webhook_router` / `process_unified_webhook` (Python)
+- Route events with whatever stack you run your receiver in. With the reference SDKs: `createWebhookRouter` / `processUnifiedWebhook` (TS) or `create_webhook_router` / `process_unified_webhook` (Python)
 
 Acknowledge promptly with `200`; fikashop retries failed deliveries.
 
@@ -202,6 +204,11 @@ Acknowledge promptly with `200`; fikashop retries failed deliveries.
 | `payment.succeeded`                    | Gateway payment confirmed                            |
 | `payment.failed` / `payment.cancelled` | Payment error or cancelled                           |
 | `payment.refunded`                     | Refund posted                                        |
+| `checkout.session.created`             | Hosted checkout session created                      |
+| `checkout.session.completed`           | Hosted checkout completed; a delayed payment may still be pending |
+| `checkout.session.async_payment_succeeded` | Delayed payment for a completed hosted checkout succeeded |
+| `checkout.session.async_payment_failed` | Delayed payment for a completed hosted checkout failed |
+| `checkout.session.expired`             | Hosted checkout session expired before completion    |
 | `invoice.created` / `invoice.updated` / `invoice.cancelled` / `invoice.deleted` | Invoice lifecycle                  |
 | `invoice.payment_succeeded`            | Invoice paid or partially paid                       |
 | `invoice.settlement_posted` / `invoice.settlement_failed` | Ledger settlement          |
@@ -215,7 +222,9 @@ Acknowledge promptly with `200`; fikashop retries failed deliveries.
 
 Full flow (register → receive → handle): [server-webhook-setup.ts](docs/examples/server-webhook-setup.ts) (register, TS) · [server-webhook-setup.py](docs/examples/server-webhook-setup.py) (register, Python) · [express_webhook.ts](docs/examples/express_webhook.ts) (receive) · [webhook-host-handler.ts](docs/examples/webhook-host-handler.ts) (process) · [fastapi_webhook.py](docs/examples/fastapi_webhook.py) (receive, Python) · [django_reference.md](docs/examples/django_reference.md) (receive, Django)
 
-## SDK
+## Reference SDKs (optional)
+
+The HTTP contract above is canonical — implement it directly in any language. The SDKs below are reference implementations (`packages/ts`, `packages/python`) provided for convenience; you do not need them to integrate.
 
 | Layer                  | Key symbols (`packages/ts` unless noted)                                                                                                                                                                                                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
