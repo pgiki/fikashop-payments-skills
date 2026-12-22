@@ -23,7 +23,7 @@ The paths below are relative to `{API_BASE}`. Subscription and wallet routes liv
 | POST | `/subscriptions/api/subscriptions/wallet-deposit/` | **Required** | Checkout A — top up wallet; `Idempotency-Key` recommended |
 | GET | `/subscriptions/api/subscriptions/features/{code}/access/` | **Required** | Gate before each paid action (`?subscription_id=`, `?subscribed_partner=`, `?point=`) |
 | POST | `/subscriptions/api/subscriptions/features/{code}/bill/` | **Required** | Record usage after the action (`402`/`429` handling; `Idempotency-Key` recommended) |
-| GET | `/invoices/api/public/{uuid}/` | Public (uuid) | Invoice detail + pay methods; respect `public_pay_blocked` |
+| GET | `/invoices/api/public/{uuid}/` | Public (uuid) | Invoice detail + pay methods + optional `partner` branding; respect `public_pay_blocked` |
 | GET | `/invoices/api/public/{uuid}/payment-methods/` | Public (uuid) | Pay methods only |
 | POST | `/invoices/api/public/{uuid}/pay/` | Public (uuid) | Start pay → `payment_reference` + `process_url` |
 | POST | `/payments/process/{token}/` | Usually not required | Checkout B capture — submit `action: capture` + `input_fields` here, not on `/pay/` |
@@ -50,5 +50,7 @@ The paths below are relative to `{API_BASE}`. Subscription and wallet routes liv
 | GET | `/shop/api/admin/plan-features/{id}/` | **Admin token** | Retrieve feature link |
 | PATCH | `/shop/api/admin/plan-features/{id}/` | **Admin token** | Update feature link |
 | DELETE | `/shop/api/admin/plan-features/{id}/` | **Admin token** | Delete feature link (`409` if usage exists) |
+
+Public invoice JSON also carries an optional `partner: { name, logo, theme_seed }` branding block (`null` when no partner is derivable). When linking to the hosted pay page `/invoices/{uuid}`, pass `success_url` (or `return_url`), `cancel_url`, and/or `failure_url` to return the payer after the outcome; see [REFERENCE.md §4 Checkout B](REFERENCE.md#b--shared-invoice-two-steps).
 
 `X-Partner-Id` selects the billing partner on subscription/wallet routes (or `?partner=`). It is optional there — absent means the global wallet / platform catalog — except `user-balance/` and `wallet-debit/`, where it is required. Public invoice routes need no auth or partner headers. Webhook registration and the admin catalog additionally require the server admin token — see [REFERENCE.md](REFERENCE.md) and [ADMIN-SUBSCRIPTIONS.md](ADMIN-SUBSCRIPTIONS.md). Full payloads: [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md). OpenAPI snapshot: [openapi-payments.yaml](openapi-payments.yaml).

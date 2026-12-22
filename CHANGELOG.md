@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added — hosted invoice pay page return URLs
+
+- Documented the FikaShop-hosted invoice page (`/invoices/{uuid}`): optional `success_url` (or `return_url`), `cancel_url`, and `failure_url` query params with HTTPS validation, `{INVOICE_UUID}` / `{INVOICE_NUMBER}` / `{PAYMENT_REFERENCE}` / `{STATUS}` placeholders, and outcome params appended when no placeholder is used.
+- Documented the public invoice detail response's optional `partner: { name, logo, theme_seed }` branding block (`null` when no partner is derivable); the hosted page uses it to brand the invoice.
+
 ### Fixed — hosted checkout webhook events
 
 - Synced the vendored webhook guide (`docs/README-webhooks.md`): the API now emits five hosted-checkout lifecycle events — `checkout.session.created`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired` (27-event v1 catalog).

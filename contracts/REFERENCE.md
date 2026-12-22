@@ -179,6 +179,26 @@ Key fixtures: [subscriptions-list.json](fixtures/subscriptions-list.json), [subs
 
 **Example:** [docs/examples/checkout-invoice.ts](../docs/examples/checkout-invoice.ts)
 
+**Hosted invoice page (optional).** Instead of rendering the invoice yourself, send the payer to FikaShop's hosted pay page:
+
+```
+https://fikashop.app/invoices/{uuid}
+```
+
+The page is partner-branded from the public invoice's optional `partner` block (`name`, `logo`, `theme_seed`) and handles method selection, capture, pending/STK states, the paid receipt, and the failure/cancel states. Add return URLs to bring the payer back:
+
+| Query param | Used when |
+| --- | --- |
+| `success_url` (or `return_url`) | The invoice is paid |
+| `failure_url` | The payment fails |
+| `cancel_url` | The payer cancels; also the failure fallback |
+
+Return URLs must be HTTPS (same-origin relative paths also work) and are validated before any redirect. Templates may use `{INVOICE_UUID}`, `{INVOICE_NUMBER}`, `{PAYMENT_REFERENCE}` and `{STATUS}`; without a placeholder the outcome is appended as `invoice_uuid`, `status`, `invoice_number` and `payment_reference`. The page names the destination host before the payer leaves.
+
+```
+https://fikashop.app/invoices/a1b2c3d4-...?success_url=https%3A%2F%2Fapp.example%2Fbilling%2Fdone%3Finvoice%3D{INVOICE_UUID}&failure_url=https%3A%2F%2Fapp.example%2Fbilling%2Ffailed
+```
+
 ### Response shapes
 
 | Step                            | Key fields                                                                                     | Fixture                                                                                                                                                           |
@@ -186,7 +206,7 @@ Key fixtures: [subscriptions-list.json](fixtures/subscriptions-list.json), [subs
 | Balance + methods               | `wallet_id`, `balance`, `currency`, `balances[]`, `payment_methods[]`, synthetic `wallet.meta` | [balance-with-methods.json](fixtures/balance-with-methods.json)                                                                                                   |
 | Top-up confirmed                | Raw payment `status: confirmed` (sync fallback path; capture-style providers may instead return `waiting`/`redirect`) | [wallet-deposit-confirmed.json](fixtures/wallet-deposit-confirmed.json)                                                                                           |
 | Top-up redirect                 | `status: redirect`, `redirect_url`, `meta.intent`                                              | [wallet-deposit-redirect.json](fixtures/wallet-deposit-redirect.json)                                                                                             |
-| Invoice detail                  | items, totals, `external_invoice_reference`                                                    | [public-invoice-with-methods.json](fixtures/public-invoice-with-methods.json)                                                                                     |
+| Invoice detail                  | items, totals, `external_invoice_reference`, optional `partner` branding (`name`/`logo`/`theme_seed`; `null` when no partner) | [public-invoice-with-methods.json](fixtures/public-invoice-with-methods.json)                                                                                     |
 | Invoice blocked                 | `public_pay_blocked: true`, empty methods                                                      | [public-invoice-blocked.json](fixtures/public-invoice-blocked.json)                                                                                               |
 | Pay init (201)                  | `payment_reference`, `process_url`, `amount`, `currency`                                       | [public-pay-init.json](fixtures/public-pay-init.json)                                                                                                             |
 | Capture waiting                 | `status: waiting`, provider STK initiated                                                      | [capture-success.json](fixtures/capture-success.json)                                                                                                             |

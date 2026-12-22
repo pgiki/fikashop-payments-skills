@@ -79,6 +79,7 @@ Partner context is **optional on most routes**: without it, wallet calls use the
 
 - `/payments/` is **root-mounted** — do not prefix with `/shop/api/`
 - Pay response includes `process_url` as well as `payment_reference`
+- Or hand off to the hosted page `/invoices/{uuid}` with optional `success_url` / `cancel_url` / `failure_url` return URLs (HTTPS; `{INVOICE_UUID}`, `{INVOICE_NUMBER}`, `{PAYMENT_REFERENCE}`, `{STATUS}` placeholders supported)
 
 ### Response envelope
 

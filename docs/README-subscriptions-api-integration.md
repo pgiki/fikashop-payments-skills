@@ -1320,6 +1320,7 @@ When wallet debit fails at subscribe or renewal, the API creates a **pending dun
 - `GET /invoices/api/public/{uuid}/payment-methods/`
 - `POST /invoices/api/public/{uuid}/pay/` with `{ "payment_method_code": "mpesa" }`
 - Complete gateway capture / redirect
+- Or open the hosted page `/invoices/{uuid}` with `success_url` / `cancel_url` / `failure_url` to let FikaShop run the payment UI and return the payer to you
 
 3. When the invoice becomes **paid**, the API **restores the subscription** (activates billing, advances dates) **without a second wallet debit**
 4. Confirm via:

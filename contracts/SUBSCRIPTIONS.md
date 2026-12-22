@@ -491,6 +491,7 @@ flowchart TD
    - `GET /invoices/api/public/{uuid}/`
    - `POST /invoices/api/public/{uuid}/pay/`
    - `POST /payments/process/{ref}/` with `action: capture`
+   - or open the hosted page `/invoices/{uuid}` with `success_url` / `cancel_url` / `failure_url` when you want FikaShop to run the payment UI
 3. When invoice is **paid**, subscription restores **without a second wallet debit**
 4. Confirm via `invoice.payment_succeeded` webhook or poll `GET …/subscriptions/`
 
