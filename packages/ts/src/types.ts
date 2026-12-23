@@ -1,10 +1,25 @@
 export type PaymentInputField = {
+  /** Stable submit key. Use this as the `input_fields` object key when capturing/depositing. */
   code: string;
+  /** Human label to display. */
   label: string;
+  /**
+   * Server-declared field type. Known values:
+   * "string" | "phone_number" | "integer" | "float" | "decimal" |
+   * "date" | "time" | "datetime" | "boolean" | "secret" | "schema"
+   * (providers may introduce others; treat unknowns as text-like).
+   */
   type: string;
+  /** Whether a value is required before submit. */
   is_required: boolean;
+  /** Optional UI hint. */
   help_text?: string | null;
+  /** Pre-fill value (type matches `type`; `secret` fields never expose a default). */
   default_value?: unknown;
+  /**
+   * Free-form validation hints (nullable). Known key: `pattern` (ECMAScript regex string).
+   * Other keys may appear depending on field configuration.
+   */
   schema?: Record<string, unknown> | null;
   /** Legacy balance-endpoint shape */
   name?: string;
@@ -20,6 +35,8 @@ export type PaymentMethod = {
   input_fields?: PaymentInputField[];
   /** ISO 3166-1 alpha-2 codes; empty/absent means available worldwide */
   countries?: string[];
+  /** Currencies this method supports (real provider methods). Omitted on the synthetic wallet method. */
+  supported_currencies?: string[];
   /** Provider/balance extras, e.g. synthetic wallet `meta.balance`, `meta.wallet_id` */
   meta?: Record<string, unknown>;
 };

@@ -16,8 +16,11 @@
 | `input_fields` | Provider-specific form fields for the selected method. Submit values keyed by `field.code`; reset the form when the method changes. |
 | `variant` | The payment method `code` submitted on wallet deposit (e.g. `mpesa`). |
 | Payment reference | The gateway session id returned by `POST …/public/{uuid}/pay/`; submit capture details to `POST /payments/process/{payment_reference}/`. |
-| Response `status` | Semantic outcome on payment responses: `success` (sync confirm), `waiting` (async accepted), `redirect` (open `redirect_url`), `error` (show `detail`). Not the raw webhook payment status. |
-| Unified webhook | Stripe-style event envelope delivered to your server (`id`, `type`, `api_version`, `created`, `livemode`, `data.object`). Clients never receive webhooks. |
+| `process_url` | Path returned by pay init for the capture step (`/payments/process/{reference}/`). Append it to the API host as-is; do not prefix with `/shop/api/`. |
+| Capture | The client-side submit step for Checkout B: `POST {process_url}` with `{ "action": "capture", "input_fields": { ... } }`. |
+| Reconciliation | Confirming final outcome from a source-of-truth API (invoice/balance/subscription) after a redirect, `waiting` response, or webhook signal. Webhooks are signals; polling the resource is reconciliation. |
+| Response `status` | Semantic outcome on payment responses: `confirmed` (sync), `waiting` (async accepted), `redirect` (open `redirect_url`), `error` (show `detail`). Not the raw webhook payment status. |
+| Unified webhook | Stripe-style event envelope delivered to your server (`id`, `type`, `api_version`, `created`, `livemode`, `data.object`). Clients never receive webhooks. At-least-once; dedupe by `event.id`. |
 | `Fikashop-Signature` | HMAC-SHA256 signature over `{timestamp}.{raw_body}` using your endpoint secret. Verify against the raw bytes — never re-serialized JSON. |
 | `livemode` | `false` on test/dev deliveries. Treat non-livemode events as non-settlement in your ledger. |
 | Idempotency-Key | Client-generated key (UUID per user action) sent on subscribe, wallet deposit, and feature bill. Reusing it within 24h replays the cached response. |

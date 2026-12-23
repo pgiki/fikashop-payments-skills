@@ -1484,9 +1484,13 @@ paths:
                 "redirect_url": "<provider form URL if applicable>"
             }
 
-        The client should open ``process_url`` (or ``redirect_url``) to complete the
-        payment using the same ``/payments/process/{reference}/`` endpoint used for
-        order payments, passing ``input_fields`` if required.
+        The client should then POST to ``process_url`` (same host as the API, no ``/shop/api`` prefix)
+        to complete the payment using ``/payments/process/{reference}/``:
+
+            { "action": "capture", "input_fields": { "<code>": <value> } }
+
+        Render ``input_fields`` from the selected method (see invoice/payment-method responses); submit
+        values keyed by each field's ``code``. Omit ``input_fields`` when the method declares none.
       summary: Initiate public invoice payment
       parameters:
         - in: query
@@ -1529,10 +1533,16 @@ paths:
     post:
       operationId: payments_process_post
       description: |-
-        Per-payment callback: ``/payments/process/<token>/``.
+        Per-payment callback/capture: ``/payments/process/<token>/``.
 
         Forwards to the configured provider's ``process_data`` (webhooks, redirects, etc.).
-      summary: Payment provider callback (POST)
+
+        For Checkout B (public invoice) capture, POST JSON:
+
+            { "action": "capture", "input_fields": { "<code>": <value>, ... } }
+
+        ``input_fields`` keys are the selected method's ``input_fields[].code`` values; include every required field. Omit ``input_fields`` (or send ``{}``) when the method declares none.
+      summary: Payment provider callback / capture (POST)
       parameters:
         - in: query
           name: format
@@ -4319,7 +4329,7 @@ components:
           readOnly: true
         schema:
           nullable: true
-          description: "The schema for the config field. Useful for validation and only needed if type is schema. e.g. { 'type': 'string', 'minlength': 1, 'max_length': 255 }"
+          description: "Free-form validation hints for this input field (nullable). Known key: `pattern` (ECMAScript regex string) for string validation, e.g. {\"pattern\": \"^\\\\+255[0-9]{9}$\"}. Other keys may appear depending on field configuration; clients should treat unknown keys as informational."
       required:
         - default_value
         - label
@@ -4342,6 +4352,7 @@ components:
           nullable: true
         input_fields:
           type: array
+          description: "User-supplied fields required to capture/pay with this method. Render for the selected method only and submit values keyed by each field's `code`."
           items:
             $ref: "#/components/schemas/ShopCheckoutConfigFieldSerializer"
         countries:
@@ -5072,6 +5083,7 @@ components:
         input_fields:
           type: object
           additionalProperties: {}
+          description: "Values keyed by the selected method's input_fields[].code. Value type follows the field type (boolean for boolean; string for string/phone_number/date/time/datetime; number or numeric string for integer/float/decimal). Omit or send {} when the method declares no input fields."
       required:
         - total
         - variant

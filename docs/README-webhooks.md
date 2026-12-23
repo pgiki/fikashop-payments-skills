@@ -148,6 +148,29 @@ See also `tax_authority/INTEGRATION.md` (self-onboard + fiscal events).
 4. Return 2xx quickly; process async
 ```
 
+## Delivery & signature semantics
+
+- **Signature header:** `Fikashop-Signature: t=<unix_seconds>,v1=<hex_hmac_sha256>`.
+- **Signed payload:** HMAC-SHA256 of `"<t>.<raw-body-bytes>"` using the endpoint `secret`. Verify against the exact raw request body (do not re-serialize JSON).
+- **Freshness:** SDK verifiers default to a 300-second timestamp tolerance (`t` vs current time). Reject stale/malformed signatures.
+- **Secret:** set a non-empty secret on the endpoint. Blank secret means deliveries are unsigned.
+- **Delivery model:** asynchronous, at-least-once; duplicates/retries are possible. Dedupe by `event.id` and make handlers idempotent. Return `2xx` after accepting the event; process side effects async. Exact retry/backoff/attempt limits are deployment-configured (confirm with FikaShop ops).
+- **Observability/replay:** use `GET /shop/api/admin/webhooks/events/` and `POST /shop/api/admin/webhooks/events/{event_id}/replay/`.
+
+## `data.object` quick map (minimum fields to rely on)
+
+| Event family | Key fields (see fixtures/examples for full shape) |
+| --- | --- |
+| `payment.*`, `wallet.deposit_succeeded` | `payment_reference`, `status`, `variant`, `amount`, `captured_amount`, `currency`, `partner_id`, `gateway_payment_id`, `created_at`; plus `confirmed_at` on success, `failure_*` on failure/cancel, `refunded_amount`/`refund_id` on refund |
+| `invoice.*` | `invoice_uuid`, `external_invoice_reference`, `number`, `status`, `total`, `balance`, `amount_paid`, `currency`, `due_date`, `partner_id`; `invoice.payment_succeeded` also includes `payment_reference`, `payment_amount`, `invoice_payment_uuid` |
+| `checkout.session.*` | Stripe-style session snapshot: `id`, `status`, `payment_status`, `expires_at`, `amount_total`, `currency`, `client_reference_id`, `metadata`, `basket_id`, `order_id`, `order_number`, `partner_id`, safe `customer_details`; async events may include `payment_reference`/`failure_message` |
+| `subscription.*` | `subscription_id`, `user_id`, `partner_id`, `active`, `cancelled`, `cancel_at_period_end`, `canceled_at`, `plan_cost_slug`, `client_reference`, `metadata`, `unpaid_invoices`, `billing_retry_exhausted` (+ `date_billing_next`/`updated_at` when present) |
+| `wallet.transfer_succeeded` | wallet transfer object (see emitted payload in your environment; treat unknown fields as additive) |
+
+Full per-event matrix (fixtures + key fields): [../contracts/WEBHOOK-EVENTS.md](../contracts/WEBHOOK-EVENTS.md).
+
+Always handle unknown event types/fields additively (ignore what you don't recognize).
+
 See also README-invoice-api-integration.md.
 
 ## Payload reference

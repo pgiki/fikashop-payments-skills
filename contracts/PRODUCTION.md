@@ -68,6 +68,17 @@ Use `createWebhookRouter()` from the SDK to dispatch by `type`. Node backends ca
 
 **Poll helpers:** `pollSubscriptionActive`, `waitForWalletCredit`, `waitForInvoicePaid` (Checkout B / dunning Path B).
 
+### Delivery & signature semantics (what to code for)
+
+- **At-least-once delivery.** Deliveries are asynchronous and may be retried; duplicates can occur. Dedupe by `event.id` before side effects. (Exact retry schedule/attempt cap is deployment-configured; confirm with FikaShop ops if you need an SLA.)
+- **Acknowledge fast.** Return a `2xx` once the event is accepted/stored; process asynchronously. Non-2xx responses may be retried.
+- **Verify signature against the raw body bytes.** Header: `Fikashop-Signature: t=<unix_seconds>,v1=<hex_hmac_sha256>`. Signature is HMAC-SHA256 of `"<t>.<rawBody>"` using your endpoint secret.
+- **Replay protection.** The TS/Python SDK verifiers default to a 300-second tolerance on `t` (configurable). Reject malformed headers, missing secrets, bad signatures, or stale timestamps.
+- **Never re-serialize JSON before verify.** Use the exact request body bytes.
+- **Secret hygiene.** Always set a secret (blank secret means unsigned deliveries). Rotate by updating the endpoint secret in admin; keep verification tolerant only during a controlled rotation window.
+
+See [README-webhooks.md](../docs/README-webhooks.md) for the envelope and event catalog.
+
 ---
 
 ## Recovery hints (`recovery` on subscription JSON)
@@ -88,8 +99,17 @@ Webhook envelopes include `livemode: true|false` (`false` only when the API runs
 
 ---
 
+## Reconciliation (missed webhook / redirect return)
+
+- **Redirect is not confirmation.** After `status:"redirect"`, open `redirect_url`, then reconcile by webhook + poll (do not trust the return URL alone).
+- **Wallet top-up:** `waiting/redirect` → wait for `wallet.deposit_succeeded` (or payment event) and poll `GET /subscriptions/api/subscriptions/balance/` / `.../transactions/` until credited.
+- **Invoice pay (Checkout B):** capture `waiting/redirect` → wait for `payment.succeeded`/`invoice.payment_succeeded` and poll `GET /invoices/api/public/{uuid}/` until `status`/`balance` is settled.
+- **Subscription activation:** underfunded subscribe returns `402` with `recovery` — do not re-subscribe blindly; top up (Path A) or pay the dunning invoice (Path B), then wait for `subscription.updated`/poll `GET /subscriptions/api/subscriptions/`.
+- **Idempotent retries:** reuse the same `Idempotency-Key` for the same logical write when retrying after timeouts/network errors.
+
 ## Pitfalls
 
-- **Prorated `change-plan`:** `immediate` credits unused time and charges the full new plan (restart billing window); `next_cycle` schedules `pending_plan_cost` until renewal. Insufficient wallet → HTTP 402.
-- **Same `X-Partner-Id`** on subscribe, balance, deposit, feature bill, and transactions
-- **Never** put `FIKASHOP_ADMIN_ACCESS_TOKEN` in `EXPO_PUBLIC_*` or client bundles
+- **Prorated `change-plan`:** `immediate` credits unused time and charges the full new plan (restart billing window); `next_cycle` schedules `pending_plan_cost` until renewal. Insufficient wallet → HTTP 402. `change-plan` does not honor `Idempotency-Key`.
+- **Same `X-Partner-Id`** on subscribe, balance, deposit, feature bill, and transactions.
+- **Money types vary by field** (numbers vs decimal strings) — follow [REFERENCE.md §6](REFERENCE.md#6-operational-contract-gotchas-to-handle-up-front) and coerce safely.
+- **Never** put `FIKASHOP_ADMIN_ACCESS_TOKEN` in `EXPO_PUBLIC_*` or client bundles.

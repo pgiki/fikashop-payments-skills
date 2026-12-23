@@ -86,6 +86,12 @@ export function defaultFieldValues(fields: PaymentInputField[]): PaymentFormValu
 
 export type FieldValidationError = { code: string; message: string };
 
+function asNumber(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return null;
+}
+
 export function validateFieldValues(
   fields: PaymentInputField[],
   values: PaymentFormValues,
@@ -106,15 +112,44 @@ export function validateFieldValues(
       errors.push({ code: f.code, message: `${label} is required` });
       continue;
     }
-    if (str && f.schema && typeof f.schema.pattern === 'string') {
+    if (!str) continue;
+
+    const schema = f.schema && typeof f.schema === 'object' ? (f.schema as Record<string, unknown>) : null;
+    if (schema && typeof schema.pattern === 'string') {
       try {
-        const re = new RegExp(f.schema.pattern);
+        const re = new RegExp(schema.pattern);
         if (!re.test(str)) {
           errors.push({ code: f.code, message: `${label} format is invalid` });
         }
       } catch {
         // ignore invalid schema.pattern in API payload
       }
+    }
+    const minLen = asNumber(schema?.min_length ?? schema?.minLength);
+    if (minLen != null && str.length < minLen) {
+      errors.push({ code: f.code, message: `${label} must be at least ${minLen} characters` });
+    }
+    const maxLen = asNumber(schema?.max_length ?? schema?.maxLength);
+    if (maxLen != null && str.length > maxLen) {
+      errors.push({ code: f.code, message: `${label} must be at most ${maxLen} characters` });
+    }
+    const enumValues = Array.isArray(schema?.enum) ? (schema?.enum as unknown[]) : null;
+    if (enumValues && !enumValues.map(String).includes(str)) {
+      errors.push({ code: f.code, message: `${label} must be one of the allowed values` });
+    }
+    if (t === 'integer' || t === 'float' || t === 'decimal') {
+      const n = asNumber(v);
+      if (n == null) {
+        errors.push({ code: f.code, message: `${label} must be a number` });
+        continue;
+      }
+      if (t === 'integer' && !Number.isInteger(n)) {
+        errors.push({ code: f.code, message: `${label} must be an integer` });
+      }
+      const min = asNumber(schema?.min ?? schema?.minimum);
+      if (min != null && n < min) errors.push({ code: f.code, message: `${label} must be at least ${min}` });
+      const max = asNumber(schema?.max ?? schema?.maximum);
+      if (max != null && n > max) errors.push({ code: f.code, message: `${label} must be at most ${max}` });
     }
   }
   return errors;

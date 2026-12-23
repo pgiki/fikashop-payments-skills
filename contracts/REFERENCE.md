@@ -108,14 +108,61 @@ Per-user lookup (partner context required): `GET /subscriptions/api/subscription
 
 ### input_fields
 
-| Property                                                     | Purpose                                                                        |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `code`                                                       | Form key **and** submit key                                                    |
-| `label`, `type`, `is_required`, `help_text`, `default_value`, `schema` | UI                                                              |
+`input_fields[]` is server-driven. Render it for the **selected** method only, reset values when the method changes, and submit values keyed by `code`.
 
-Field `type` comes from the provider-config field types (e.g. `string`, `phone_number`, `integer`, `decimal`, `float`, `date`, `time`, `datetime`, `boolean`). Build the control from `type`: text-like types (`string`, `phone_number`) use a text input submitted as a string; `boolean` submits a boolean; numeric/date types submit a matching value. Prefer the SDK helpers (`getInputFieldsForMethod` normalises legacy `name`→`code`, `defaultFieldValues`, `validateFieldValues`) over hand-mapping types.
+**Field object (wire shape):**
 
-**Rules:** build form from **selected method only**; reset on method change; submit `{ [field.code]: value }`.
+| Property | Type | Required in response | Notes |
+| --- | --- | --- | --- |
+| `code` | string | yes | Stable form key **and** submit key. (Legacy payloads may use `name`; SDK normalizes via `getInputFieldsForMethod`.) |
+| `label` | string | yes | Human label to display. |
+| `type` | string enum | yes | See type table below. |
+| `is_required` | boolean | no (treat missing as `false`) | When `true`, the user must supply a value before submit. |
+| `help_text` | string \| null | no | Optional hint/placeholder copy. |
+| `default_value` | any \| null | no | Pre-fill value. Type matches the field type (e.g. boolean default for `boolean`). `secret` fields never expose a default. |
+| `schema` | object \| null | no | Free-form validation hints (see below). |
+
+**Field `type` (authoritative enum):** `string`, `phone_number`, `integer`, `float`, `decimal`, `date`, `time`, `datetime`, `boolean`, `secret`, `schema`.
+
+| `type` | Render as | Submit value as | Notes |
+| --- | --- | --- | --- |
+| `string`, `phone_number` | text input (use tel/phone affordance for `phone_number`) | JSON string | Most common (e.g. mobile-money number). |
+| `integer` | numeric input (`step=1`) | JSON number (or numeric string) | Prefer a number. |
+| `float`, `decimal` | numeric input | JSON number (or numeric string for `decimal` precision) | Prefer a number; use a string when you must preserve exact decimal formatting. |
+| `date` | date picker | JSON string (`YYYY-MM-DD`) | ISO date. |
+| `time` | time picker | JSON string (`HH:MM` / `HH:MM:SS`) | ISO time. |
+| `datetime` | datetime picker | JSON string (ISO 8601 datetime) | |
+| `boolean` | checkbox/toggle | JSON boolean (`true`/`false`) | The TS SDK also accepts `checkbox` as a type alias when normalizing. |
+| `secret` | password input | JSON string | Sensitive value; never pre-filled. |
+| `schema` | provider-defined structured input | JSON value matching the field | Rare; inspect `schema`/`default_value` and treat as an advanced case. |
+
+> The TS SDK helpers (`defaultFieldValues` / `validateFieldValues` / `PaymentFormValues`) model values as `string | boolean` (booleans for `boolean`/`checkbox`, strings otherwise) and validate `pattern` on the string value. This matches real-world method fields (e.g. phone numbers); for numeric/date types, the raw API accepts JSON numbers/strings as shown above.
+
+**`schema` validation hints (`object | null`):** free-form JSON defined per field. Known key handled by the SDK:
+- `pattern` (string): ECMAScript regular-expression string; validate the string value against it (e.g. `^\\+255[0-9]{9}$`).
+
+Other keys may appear depending on field configuration (for example min/max or length constraints) and should be treated as informational unless your integration knows the producer. Do not assume a closed schema.
+
+**Submission rules:**
+- Build the form from the selected method's `input_fields` only; clear values on method change.
+- Send `{ [field.code]: value }` as `input_fields`. Omit/empty object is fine when there are no input fields.
+- Wallet deposit: `POST /subscriptions/api/subscriptions/wallet-deposit/` with top-level `input_fields` (see [wallet-deposit-request-tigo.json](fixtures/wallet-deposit-request-tigo.json)).
+- Invoice capture (Checkout B): `POST /payments/process/{payment_reference}/` with body `{ "action": "capture", "input_fields": { ... } }` — **not** on `/pay/` (see [capture-request.json](fixtures/capture-request.json), [capture-request-payintz.json](fixtures/capture-request-payintz.json)).
+
+Example (method declares a phone field + a required terms checkbox):
+
+```json
+"input_fields": [
+  { "code": "billing_phone", "label": "M-Pesa phone number", "type": "phone_number", "is_required": true, "help_text": "e.g. +255712345678", "default_value": null, "schema": { "pattern": "^\\+255[0-9]{9}$" } },
+  { "code": "accept_terms", "label": "I accept the terms", "type": "boolean", "is_required": true, "help_text": null, "default_value": false, "schema": null }
+]
+```
+
+Submit as:
+
+```json
+{ "action": "capture", "input_fields": { "billing_phone": "+255712345678", "accept_terms": true } }
+```
 
 TS helpers: `getInputFieldsForMethod`, `defaultFieldValues`, `validateFieldValues`, `buildDepositPayload`, `buildCapturePayload`.
 
@@ -233,7 +280,7 @@ Payment capture and wallet deposit go through the same provider-response helper,
 | `"error"`    | Validation or provider failure                       | Show `detail`                  |
 | `"confirmed"` | Sync-confirmed raw payment status (wallet-deposit fallback path) | Done — poll invoice or balance |
 
-Error bodies carry `detail` and usually `meta`; a `code` field may be present but can differ from the HTTP status and may be `null` (some providers omit `meta`/`detail`, and generic failures return `500` with neither `code` nor `meta`). Wallet-deposit validation errors are plain field errors or `{"detail": …}` with no envelope — surface `detail`/field messages either way. Webhook acknowledgement responses (from your receiver) use `{ "received": true }` semantics — see §6.
+Error bodies carry `detail` and usually `meta`; a `code` field may be present but can differ from the HTTP status and may be `null` (some providers omit `meta`/`detail`, and generic failures return `500` with neither `code` nor `meta`). Wallet-deposit validation errors are plain field errors or `{"detail": …}` with no envelope — surface `detail`/field messages either way. Webhook acknowledgement responses (from your receiver) use `{ "received": true }` semantics — see §7.
 
 **Do not confuse** `status` (semantic API outcome) with raw django-payments status in webhook `data.object.status` (`confirmed`, `error`, etc.). Map webhook statuses via [status-map.json](status-map.json).
 
@@ -296,7 +343,75 @@ Canonical status lists: [status-map.json](status-map.json)
 
 ---
 
-## 6. Webhooks (server)
+## 6. Operational contract (gotchas to handle up front)
+
+### Capture / async reconciliation
+
+| Flow | Start | Immediate result | Final source of truth |
+| --- | --- | --- | --- |
+| Wallet top-up (Checkout A) | `POST /subscriptions/api/subscriptions/wallet-deposit/` | `confirmed` (sync fallback) **or** `waiting` **or** `redirect` + `redirect_url` | Webhook (`wallet.deposit_succeeded` / payment events) then confirm by polling `GET …/balance/` or `GET …/transactions/` |
+| Invoice pay (Checkout B) | `POST /invoices/api/public/{uuid}/pay/` → `POST {process_url}` with `action=capture` | capture returns `waiting` **or** `redirect` **or** `error` (no sync success status) | Webhook (`payment.succeeded` / `invoice.payment_succeeded`) then confirm by polling `GET /invoices/api/public/{uuid}/` |
+| Subscription activation after underfunded subscribe (`402`) | `POST /subscriptions/api/subscriptions/` | `active:false` + `unpaid_invoices[]`/`recovery` | Webhook (`subscription.updated`/`invoice.payment_succeeded`/`wallet.deposit_succeeded`) or poll `GET /subscriptions/api/subscriptions/` |
+
+**Rules:** treat webhooks as signals and polling as reconciliation; never assume redirect return means paid. When a capture/deposit returns `waiting`, show a pending state and reconcile by polling the resource above (backoff, e.g. 2s→5s→10s, until terminal). Use `Idempotency-Key` on writes so retries are safe.
+
+### Error handling (defensive parsing required)
+
+Error bodies are **not fully uniform** across endpoints/providers. Handle these shapes:
+
+Target canonical envelope (server rollout; SDK already normalizes this shape): `{"error":{"code":"...","type":"...","detail":"...","field_errors":{...},"meta":{...},"request_id":"..."}}`. Until all endpoints emit it, handle the legacy shapes below too.
+
+| Shape | When you may see it | Client action |
+| --- | --- | --- |
+| `{ "status": "error", "detail": "...", "meta": {...}, "code"?: ... }` | Capture/provider failures (some providers omit `meta`/`detail`; `code` may be null or differ from HTTP status) | Show `detail`; log `meta`/`code` |
+| `{ "detail": "..." }` | Common DRF/auth/not-found/validation errors | Show `detail` |
+| `{ "<field>": ["..."] }` or field-error map | Serializer validation (e.g. wallet deposit) | Map field errors to form |
+| Raw provider redirect/waiting payloads | Capture/deposit success-path responses | Branch on `status`/`redirect_url` |
+| HTTP 402 + subscription body | Underfunded subscribe / insufficient funds (also `change-plan` immediate) | Read `recovery` / `unpaid_invoices` / `detail` |
+| HTTP 425 | Concurrent same `Idempotency-Key` in flight | Retry after short delay with same key |
+| HTTP 409 | Admin delete blocked (plan/cost/feature in use) | Show conflict; do not retry blindly |
+| HTTP 500 with minimal body | Generic provider/server failure | Show generic error; retry only idempotent reads/replayed idempotent writes |
+
+Always branch on HTTP status first, then on body `status`/`code` when present.
+
+### Money / type gotchas
+
+| Field / context | Wire type | Notes |
+| --- | --- | --- |
+| `balance.balance`, `balances[].amount` | JSON number | Signed; may be negative. |
+| plan `cost`, subscription nested `cost`, feature-bill `amount_charged`, public-pay `amount`, webhook amounts | JSON string | Decimal string; format with `Number(...)`/decimal lib as appropriate. |
+| `wallet-deposit.total` request | number (OpenAPI) / decimal string accepted in examples | Send a decimal string (e.g. `"10000.00"`) for precision. |
+| `capture` request `action` | string | Use `"capture"`. |
+| `Idempotency-Key` | header string | UUID per user action; reuse only for the same logical action. |
+
+Full field map: [MONEY.md](MONEY.md).
+
+### Partner resolution & routing
+
+| Topic | Contract |
+| --- | --- |
+| Partner selector | `X-Partner-Id` header (code or numeric id) or `?partner=` on supported routes; body `partner` on admin webhook endpoint create. |
+| Default | Absent partner => global wallet / platform-only catalog (except endpoints that require partner: `user-balance/`, `wallet-debit/` => `400`). |
+| Public invoice routes | No auth and no partner header; partner is derived from the invoice. |
+| Capture URL | Use the returned `process_url` as-is (same API host, **not** under `/shop/api/`). |
+| Currency selection | Send a method/currency supported by the selected method and context; mismatch/unsupported values return validation errors. |
+
+### Idempotency (summary)
+
+| Endpoint | `Idempotency-Key` | Behavior |
+| --- | --- | --- |
+| `POST /subscriptions/api/subscriptions/` | supported | 2xx cached 24h (same key+user+partner+route); failures release key; concurrent same key => `425`. |
+| `POST /subscriptions/api/subscriptions/wallet-deposit/` | supported | Same as above. |
+| `POST /subscriptions/api/subscriptions/features/{code}/bill/` | supported | Same as above; never reuse a key with a different `quantity`. |
+| `POST /subscriptions/api/subscriptions/change-plan/` | not honored | Do not rely on header for dedupe; handle retries carefully. |
+
+### Forward compatibility
+
+- Treat unknown JSON fields, unknown `input_fields[].type` values, unknown webhook event types, and unknown enum/status values as additive; do not crash on them.
+- Use `event.id` for webhook dedupe and `api_version` for routing/diagnostics.
+- For money, follow the per-field type table above; do not assume all amounts are the same JSON type.
+
+## 7. Webhooks (server)
 
 Mobile clients **never** receive webhooks.
 

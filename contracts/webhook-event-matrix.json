@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "note": "Repo-side source of truth for webhook event docs. Target state: generate from fikashop-api emitter schemas.",
+  "events": [
+    {"type":"payment.created","fixture":"fixtures/webhook-payment-succeeded.json","status":"example-shape","object_fields":["payment_reference","provider_transaction_id","status","variant","amount","captured_amount","currency","invoice_uuid","external_invoice_reference","partner_id","gateway_payment_id"]},
+    {"type":"payment.processing","fixture":"fixtures/webhook-payment-succeeded.json","status":"example-shape","object_fields":["payment_reference","status","variant","amount","currency"]},
+    {"type":"payment.succeeded","fixture":"fixtures/webhook-payment-succeeded.json","status":"fixture","object_fields":["payment_reference","provider_transaction_id","status","variant","amount","captured_amount","currency","invoice_uuid","external_invoice_reference","partner_id","gateway_payment_id","created_at","confirmed_at"]},
+    {"type":"payment.failed","fixture":"fixtures/webhook-payment-failed.json","status":"fixture","object_fields":["payment_reference","status","variant","amount","currency","failure_message","failure_code","partner_id","gateway_payment_id"]},
+    {"type":"payment.cancelled","fixture":"fixtures/webhook-payment-failed.json","status":"example-shape","object_fields":["payment_reference","status","failure_message","failure_code"]},
+    {"type":"payment.refunded","fixture":"fixtures/webhook-payment-refunded.json","status":"fixture","object_fields":["payment_reference","status","refunded_amount","refund_id","provider_transaction_id"]},
+    {"type":"checkout.session.completed","fixture":"fixtures/webhook-checkout-session-completed.json","status":"fixture","object_fields":["id","status","payment_status","expires_at","amount_total","currency","client_reference_id","metadata","basket_id","order_id","order_number","partner_id","customer_details"]},
+    {"type":"checkout.session.created","fixture":"fixtures/webhook-checkout-session-completed.json","status":"example-shape","object_fields":["id","status","payment_status","amount_total","currency"]},
+    {"type":"checkout.session.async_payment_succeeded","fixture":"fixtures/webhook-checkout-session-completed.json","status":"example-shape","object_fields":["id","payment_reference","status","payment_status"]},
+    {"type":"checkout.session.async_payment_failed","fixture":"fixtures/webhook-checkout-session-completed.json","status":"example-shape","object_fields":["id","status","payment_status","failure_message"]},
+    {"type":"checkout.session.expired","fixture":"fixtures/webhook-checkout-session-completed.json","status":"example-shape","object_fields":["id","status","expires_at"]},
+    {"type":"invoice.payment_succeeded","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"fixture","object_fields":["invoice_uuid","external_invoice_reference","number","status","total","balance","amount_paid","currency","payment_reference","payment_amount","invoice_payment_uuid"]},
+    {"type":"invoice.created","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","number","status","total","balance","currency"]},
+    {"type":"invoice.updated","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","number","status","total","balance","currency"]},
+    {"type":"invoice.cancelled","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","status"]},
+    {"type":"invoice.deleted","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid"]},
+    {"type":"invoice.settlement_posted","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","status"]},
+    {"type":"invoice.settlement_failed","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","error_code","error_message"]},
+    {"type":"invoice.fiscal.submitted","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","invoice_id","fiscal_document_id","provider","status"]},
+    {"type":"invoice.fiscal.accepted","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","invoice_id","fiscal_document_id","provider","status","verification_code"]},
+    {"type":"invoice.fiscal.rejected","fixture":"fixtures/webhook-invoice-payment-succeeded-dunning.json","status":"example-shape","object_fields":["invoice_uuid","invoice_id","fiscal_document_id","provider","status","error_code","error_message"]},
+    {"type":"wallet.deposit_succeeded","fixture":"fixtures/webhook-wallet-deposit-succeeded.json","status":"fixture","object_fields":["payment_reference","status","variant","amount","currency","intent","partner_id","gateway_payment_id"]},
+    {"type":"wallet.transfer_succeeded","fixture":"fixtures/webhook-wallet-deposit-succeeded.json","status":"example-shape","object_fields":["payment_reference","amount","currency","partner_id"]},
+    {"type":"subscription.created","fixture":"fixtures/webhook-subscription-created.json","status":"fixture","object_fields":["subscription_id","user_id","partner_id","active","cancelled","cancel_at_period_end","plan_cost_slug","client_reference","metadata","unpaid_invoices","billing_retry_exhausted"]},
+    {"type":"subscription.updated","fixture":"fixtures/webhook-subscription-updated.json","status":"fixture","object_fields":["subscription_id","user_id","partner_id","active","cancelled","cancel_at_period_end","plan_cost_slug","client_reference","metadata","unpaid_invoices","billing_retry_exhausted","date_billing_next","updated_at"]},
+    {"type":"subscription.cancelled","fixture":"fixtures/webhook-subscription-cancelled.json","status":"fixture","object_fields":["subscription_id","user_id","partner_id","active","cancelled","cancel_at_period_end","canceled_at","plan_cost_slug"]},
+    {"type":"subscription.past_due","fixture":"fixtures/webhook-subscription-past-due.json","status":"fixture","object_fields":["subscription_id","user_id","partner_id","active","cancelled","plan_cost_slug","unpaid_invoices","billing_retry_exhausted"]}
+  ]
+}

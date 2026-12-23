@@ -4,7 +4,7 @@ Self-contained contract for third-party apps integrating with fikashop-api **Sub
 
 **Fixtures:** every response below links to [fixtures/](fixtures/) JSON you can use for UI mocks and SDK tests. Index: [fixtures/README.md](fixtures/README.md).
 
-**Payments cross-links:** wallet top-up (Checkout A), public invoice pay (Checkout B), and webhooks are in [REFERENCE.md](REFERENCE.md) §§3–6.
+**Payments cross-links:** wallet top-up (Checkout A), public invoice pay (Checkout B), and webhooks are in [REFERENCE.md](REFERENCE.md) §§3–4 and §7.
 
 ---
 
@@ -112,6 +112,23 @@ Base path: **`/subscriptions/api/subscriptions/`**
 | POST   | `/wallet-debit/`                  | Withdrawal hold (partner required)                                                  | Out of scope — see appendix                                                                                                                                                                                                                                     |
 
 ---
+
+## Lifecycle & safe retries (state machine)
+
+| State / signal | Meaning | What the integrator should do |
+| --- | --- | --- |
+| `active:true`, `cancelled:false`, `cancel_at_period_end:false` | Subscription is active and renewing. | Normal access. |
+| `active:true`, `cancelled:false`, `cancel_at_period_end:true` | Scheduled to cancel at period end; access remains until `effective_period_end`. | Show "Scheduled/cancels on <date>"; offer `POST …/reactivate/`. |
+| `cancelled:true` | Cancellation is final (immediate or period-end reached). | No access; create a new subscription if needed. |
+| Subscribe returns `402` with `active:false` + `unpaid_invoices[]`/`recovery` | Underfunded; dunning/invoice may exist. | Do **not** re-subscribe blindly. Follow `recovery.recommended_action`: `wallet_topup` (Path A) or `pay_dunning_invoice` (Checkout B), then wait for webhook/poll. |
+| `billing_retry_exhausted:true` | Automatic renewal retries stopped. | User must pay/top up; then billing recovers via normal flow. |
+| `pending_plan_cost_*` set | `change-plan` scheduled for next cycle. | Show pending plan; no immediate charge. |
+
+**Safe retries / idempotency**
+- `POST /` (subscribe), `POST /wallet-deposit/`, `POST /features/{code}/bill/`: send `Idempotency-Key` (UUID per user action). Same key+user+partner+route replays cached **2xx** for 24h; failures release the key; concurrent same key => `425`.
+- `POST /change-plan/`: **does not honor `Idempotency-Key`**; retry only after confirming current state (`GET /` / plan-options / usage).
+- `POST /cancel/`, `POST /reactivate/`: treat as state transitions; check subscription state before/after retry.
+- Webhooks are at-least-once; dedupe by `event.id`.
 
 ## Key concepts
 
@@ -505,7 +522,7 @@ Plan `grace_period` (days) affects dunning invoice `due_date`. During extended g
 
 ## Webhooks (server-side sync)
 
-Mobile and browser clients should **poll**; backend integrators register webhooks — [REFERENCE.md §6](REFERENCE.md#6-webhooks-server).
+Mobile and browser clients should **poll**; backend integrators register webhooks — [REFERENCE.md §7](REFERENCE.md#7-webhooks-server).
 
 | Event                                  | When to use                                                |
 | -------------------------------------- | ---------------------------------------------------------- |
@@ -514,7 +531,7 @@ Mobile and browser clients should **poll**; backend integrators register webhook
 | `payment.succeeded` / `payment.failed` | Gateway session during deposit or public pay               |
 | `subscription.created` / `subscription.updated` / `subscription.cancelled` / `subscription.past_due` | Subscription lifecycle — activation, renewal, scheduled/final cancel, dunning. `subscription.updated` often follows recovery; prefer it (with `invoice.payment_succeeded`) to confirm restored access. |
 
-Register: `POST /shop/api/admin/webhooks/endpoints/` (`X-Partner-Id` optional — omit for a global endpoint). Full catalog: [REFERENCE.md §6](REFERENCE.md#6-webhooks-server).
+Register: `POST /shop/api/admin/webhooks/endpoints/` (`X-Partner-Id` optional — omit for a global endpoint). Full catalog: [REFERENCE.md §7](REFERENCE.md#7-webhooks-server).
 
 ---
 
